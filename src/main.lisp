@@ -9,10 +9,10 @@
   *version*)
 
 (defun start (&key (config-path cloak.config:*config-path*)
-                   (web t))
+                   (web t) (web-server :woo))
   "Start the CLoak IRC bouncer.
 Loads config from CONFIG-PATH, starts upstream connections,
-client listener, and optionally the web admin interface."
+client listener, and optionally the web admin on WEB-SERVER."
   (cloak-log "~&~%")
   (cloak-log "   ██████╗██╗      ██████╗  █████╗ ██╗  ██╗~%")
   (cloak-log "  ██╔════╝██║     ██╔═══██╗██╔══██╗██║ ██╔╝~%")
@@ -34,7 +34,8 @@ client listener, and optionally the web admin interface."
           (if web-package
               (funcall (find-symbol "START-WEB-ADMIN" web-package)
                        (cloak.config:config-web-host config)
-                       (cloak.config:config-web-port config))
+                       (cloak.config:config-web-port config)
+                       :server web-server)
               (cloak-log "[CLoak] Web admin unavailable; load cloak/web to enable it~%"))))
       bouncer)))
 
@@ -61,7 +62,9 @@ Starts the bouncer and blocks until interrupted."
     (lambda (sig info context)
       (declare (ignore sig info context))
       (setf *shutdown-requested* t)))
-  (let ((bouncer (start)))
+  ;; Woo's libev watchers take over SIGTERM and SIGINT. The standalone
+  ;; process must retain both so the bouncer, not just HTTP, shuts down.
+  (let ((bouncer (start :web-server :hunchentoot)))
     (when bouncer
       (cloak-log "[CLoak] Press Ctrl+C to stop~%")
       (handler-case

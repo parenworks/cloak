@@ -12,7 +12,14 @@
   ;; Ensure Clack handler is fully loaded (Clack lazy-loads handlers
   ;; at runtime via ASDF/Quicklisp which fails in standalone images)
   (when (string= system "cloak/web")
-    (ql:quickload "clack-handler-hunchentoot" :silent t)))
+    (ql:quickload "clack-handler-hunchentoot" :silent t)
+    ;; Clack probes the slash name before the legacy dotted name. Without
+    ;; this alias the first probe tries to reload FASLs from the build host.
+    (unless (find-package "CLACK/HANDLER/HUNCHENTOOT")
+      (let ((handler (find-package "CLACK.HANDLER.HUNCHENTOOT")))
+        (rename-package handler (package-name handler)
+                        (cons "CLACK/HANDLER/HUNCHENTOOT"
+                              (package-nicknames handler)))))))
 
 ;; Ensure output directory exists
 (ensure-directories-exist #P"bin/")

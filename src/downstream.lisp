@@ -36,28 +36,26 @@
 
 (defun client-send (client raw-line)
   "Send RAW-LINE to CLIENT."
-  (bt:with-lock-held ((client-lock client))
-    (when (client-stream client)
-      (handler-case
-          (progn
-            (write-string raw-line (client-stream client))
-            (write-char #\Return (client-stream client))
-            (write-char #\Newline (client-stream client))
-            (force-output (client-stream client)))
-        (error (e)
-          (declare (ignore e))
-          (client-disconnect client))))))
+  (handler-case
+      (bt:with-lock-held ((client-lock client))
+        (when (client-stream client)
+          (write-string raw-line (client-stream client))
+          (write-char #\Return (client-stream client))
+          (write-char #\Newline (client-stream client))
+          (force-output (client-stream client))))
+    (error () (client-disconnect client))))
 
 (defun client-disconnect (client)
   "Disconnect CLIENT cleanly."
-  (when (client-stream client)
-    (ignore-errors (close (client-stream client)))
-    (setf (client-stream client) nil))
-  (when (client-socket client)
-    (ignore-errors (close (client-socket client)))
-    (setf (client-socket client) nil))
-  (when (client-disconnect-handler client)
-    (funcall (client-disconnect-handler client) client)))
+  ;; EOF and service shutdown may race. Only one caller owns the detach.
+  (multiple-value-bind (stream socket handler)
+      (bt:with-lock-held ((client-lock client))
+        (values (shiftf (client-stream client) nil)
+                (shiftf (client-socket client) nil)
+                (shiftf (client-disconnect-handler client) nil)))
+    (when stream (ignore-errors (close stream)))
+    (when (and socket (not (eq stream socket))) (ignore-errors (close socket)))
+    (when handler (funcall handler client))))
 
 ;;; --- Client Read Loop ---
 

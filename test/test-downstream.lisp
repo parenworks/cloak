@@ -148,6 +148,4 @@
                           (lambda (c) (declare (ignore c)) (incf call-count)))
       (cloak.downstream:client-disconnect client)
       (cloak.downstream:client-disconnect client)
-      ;; Handler called once per disconnect that has a stream
-      ;; Second call: stream already nil, handler still called
-      (is (<= 1 call-count)))))
+      (is (= 1 call-count)))))

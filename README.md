@@ -89,6 +89,7 @@ git clone https://github.com/parenworks/Fluxion.git ~/quicklisp/local-projects/f
 ```
 
 The web admin will be available at `http://127.0.0.1:8076` by default.
+Interactive `cloak:start` uses Woo unless you pass `:web-server :hunchentoot`.
 
 To build a standalone executable with the web admin:
 
@@ -104,6 +105,17 @@ make build WEB=0
 
 Both commands produce `bin/cloak`.
 
+The standalone web image uses Hunchentoot so that CLoak owns SIGTERM and
+SIGINT. Woo's libev signal watchers can stop just HTTP and leave the
+bouncer running. On shutdown CLoak stops accepting clients, detaches them,
+disconnects upstreams and unloads modules, including a final `savebuff`
+write when enabled.
+
+After a web build with the default config location, run
+`bash test/test-shutdown.sh` as the build user on Linux. It requires
+Bubblewrap, curl and GNU coreutils. It tests the executable with temporary
+home directories and private networking, without connecting to IRC servers.
+
 Configure your IRC client to connect to CLoak:
 - **Server**: localhost (or your server IP)
 - **Port**: 6697 (TLS)
@@ -111,7 +123,11 @@ Configure your IRC client to connect to CLoak:
 
 ## Configuration
 
-Config lives at `~/.cloak/config.lisp`. Generated automatically on first run.
+Config defaults to `~/.config/cloak/config.lisp` or `$XDG_CONFIG_HOME/cloak/config.lisp`.
+The saved image retains the config path resolved at build time. Module data
+uses the runtime `$XDG_DATA_HOME` or `~/.local/share`. Check both paths
+before replacing a service image. A missing config is migrated from
+`~/.cloak/config.lisp` or generated on first run.
 Edit it manually or through the web admin at `http://localhost:8076`.
 
 ```lisp

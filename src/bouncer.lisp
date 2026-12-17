@@ -321,8 +321,9 @@ Run on a dedicated thread so it does not block the client read loop."
       (setf (bouncer-clients bouncer)
             (remove client (bouncer-clients bouncer)))
       ;; Set AWAY if no clients remain for this network
-      (unless (find network (bouncer-clients bouncer)
-                    :key #'client-network :test #'string-equal)
+      (when (and (bouncer-running-p bouncer)
+                 (not (find network (bouncer-clients bouncer)
+                            :key #'client-network :test #'string-equal)))
         (bouncer--set-away bouncer client network t))))
   (cloak-log "[CLoak] Client detached~%"))
 
@@ -656,12 +657,13 @@ Throttled to avoid overwhelming single-threaded clients (e.g. Emacs)."
   "Stop the CLoak bouncer."
   (cloak-log "[CLoak] Stopping bouncer...~%")
   (setf (bouncer-running-p bouncer) nil)
-  ;; Disconnect all clients
-  (bt:with-lock-held ((bouncer-lock bouncer))
-    (dolist (client (bouncer-clients bouncer))
+  (stop-listener)
+  ;; Disconnect callbacks enter DETACH-CLIENT, which takes the same lock.
+  (let ((clients (bt:with-lock-held ((bouncer-lock bouncer))
+                   (shiftf (bouncer-clients bouncer) nil))))
+    (dolist (client clients)
       (client-send client ":CLoak NOTICE * :Bouncer shutting down")
-      (client-disconnect client))
-    (setf (bouncer-clients bouncer) nil))
+      (client-disconnect client)))
   ;; Disconnect all upstreams (disable reconnect first)
   (maphash (lambda (key upstream)
              (declare (ignore key))
@@ -671,8 +673,9 @@ Throttled to avoid overwhelming single-threaded clients (e.g. Emacs)."
                               (cloak.protocol:irc-quit "CLoak shutting down"))
                (upstream-disconnect upstream)))
            (bouncer-upstreams bouncer))
-  ;; Stop listener
-  (stop-listener)
+  ;; Flush savebuff after relay traffic stops, not just on its next timer.
+  (dolist (module (cloak.modules:list-active-modules))
+    (cloak.modules:unload-module (cloak.modules:module-name module) bouncer))
   (setf *bouncer* nil)
   (cloak-log "[CLoak] Bouncer stopped~%"))
 

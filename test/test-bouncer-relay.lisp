@@ -240,6 +240,27 @@
       ;; Client should be removed from bouncer
       (is (not (member client (cloak.bouncer:bouncer-clients bouncer)))))))
 
+(test shutdown-with-attached-clients
+  "Shutdown must allow detach callbacks to re-enter the bouncer exactly once."
+  (let* ((bouncer (make-relay-bouncer))
+         (cloak.bouncer:*bouncer* bouncer)
+         (cloak.modules:*active-modules* (make-hash-table :test 'equal))
+         (cloak.downstream::*listener-socket* nil)
+         (clients (loop repeat 3 collect (make-attached-client bouncer)))
+         (detached nil))
+    (dolist (client clients)
+      (setf (cloak.downstream:client-disconnect-handler client)
+            (lambda (c)
+              (cloak.bouncer:detach-client bouncer c)
+              (push c detached))))
+    (cloak.bouncer:stop-bouncer bouncer)
+    (is (null cloak.bouncer:*bouncer*))
+    (is (null (cloak.bouncer:bouncer-clients bouncer)))
+    (is (= 3 (length detached)))
+    ;; A pending read can observe EOF after the shutdown callback.
+    (mapc #'cloak.downstream:client-disconnect clients)
+    (is (= 3 (length detached)))))
+
 (test relay-client-ping-answered-locally
   "PING from client is answered locally, not forwarded."
   (let ((bouncer (make-relay-bouncer)))

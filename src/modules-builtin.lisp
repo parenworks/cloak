@@ -314,7 +314,8 @@ PRIVMSG NickServ :GHOST myname mypass"
 
 (defclass savebuff-module (module)
   ((save-interval :initform 300 :accessor savebuff-interval
-                  :documentation "Seconds between auto-saves."))
+                  :documentation "Seconds between auto-saves.")
+   (save-lock :initform (bt:make-lock "savebuff") :reader savebuff-lock))
   (:documentation "Periodically saves message buffers to disk and restores them on startup."))
 
 (defmethod on-load ((mod savebuff-module) bouncer)
@@ -344,7 +345,8 @@ PRIVMSG NickServ :GHOST myname mypass"
   ;; Start periodic save timer
   (start-module-timer mod "save" (savebuff-interval mod)
     (lambda ()
-      (savebuff--save bouncer))))
+      (bt:with-lock-held ((savebuff-lock mod))
+        (savebuff--save bouncer)))))
 
 (defun savebuff--save (bouncer)
   "Save all non-empty buffers to disk."
@@ -364,10 +366,10 @@ PRIVMSG NickServ :GHOST myname mypass"
       (save-module-data "savebuff" data))))
 
 (defmethod on-unload ((mod savebuff-module) bouncer)
-  ;; Save before unloading
-  (savebuff--save bouncer)
-  ;; Call parent to stop timers
-  (call-next-method))
+  ;; Let an in-flight write finish before stopping the timer and flushing.
+  (bt:with-lock-held ((savebuff-lock mod))
+    (call-next-method)
+    (savebuff--save bouncer)))
 
 (defmethod module-settings-html ((mod savebuff-module))
   (spinneret:with-html-string
