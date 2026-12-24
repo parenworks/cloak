@@ -43,6 +43,7 @@
    #:network-block-motd
    ;; Paths
    #:xdg-config-home
+   #:locate-config
    ;; Operations
    #:load-config
    #:save-config

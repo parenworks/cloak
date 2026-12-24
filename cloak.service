@@ -1,25 +1,37 @@
 [Unit]
 Description=CLoak IRC Bouncer
-After=network-online.target
+After=network-online.target caddy.service
 Wants=network-online.target
 
 [Service]
 Type=simple
 User=cloak
 Group=cloak
-WorkingDirectory=/opt/cloak
+# Configuration is in /var/lib/cloak/config/cloak, saved messages in /var/lib/cloak/data.
+StateDirectory=cloak
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/cloak
+Environment=HOME=/var/lib/cloak
+Environment=XDG_CONFIG_HOME=/var/lib/cloak/config
+Environment=XDG_DATA_HOME=/var/lib/cloak/data
+Environment="CL_SOURCE_REGISTRY=(:source-registry :ignore-inherited-configuration)"
+# For TLS, uncomment these and set :tls-cert and :tls-key in the configuration to
+# /run/credentials/cloak.service/tls.crt and tls.key. They are read when CLoak starts.
+#LoadCredential=tls.crt:/path/to/certificate.crt
+#LoadCredential=tls.key:/path/to/certificate.key
 ExecStart=/usr/local/bin/cloak
 Restart=on-failure
-RestartSec=10
-StandardOutput=journal
-StandardError=journal
-
-# Security hardening
+RestartSec=5
+UMask=0077
 NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=read-only
-ReadWritePaths=/home/cloak/.cloak
 PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
 
 [Install]
 WantedBy=multi-user.target

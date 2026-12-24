@@ -174,6 +174,12 @@
                                                (user-homedir-pathname))
   "Legacy config path for backward compatibility.")
 
+(defun locate-config ()
+  "Set the configuration paths for the account running now. A saved image
+otherwise keeps those of the account that built it."
+  (setf *legacy-config-path* (merge-pathnames ".cloak/config.lisp" (user-homedir-pathname))
+        *config-path* (merge-pathnames "cloak/config.lisp" (xdg-config-home))))
+
 (defun load-config (&optional (path *config-path*))
   "Load configuration from PATH. Returns bouncer-config.
 Falls back to legacy ~/.cloak/config.lisp if XDG path does not exist."

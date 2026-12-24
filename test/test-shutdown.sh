@@ -27,6 +27,9 @@ curl -fs --retry 6 --retry-connrefused --retry-delay 1 --max-time 2 "$base/login
 grep -qi login /tmp/login
 curl -fsS --max-time 3 "$base/static/fluxion.js" -o /tmp/client.js
 test -s /tmp/client.js
+for path in //etc/hostname /../../../etc/hostname /%2fetc/hostname; do
+  test "$(curl -s --path-as-is --max-time 3 -o /dev/null -w '%{http_code}' "$base/static$path")" = 404
+done
 curl -fsS --max-time 3 "$base/health" | grep -qi hunchentoot
 exec 3<>/dev/tcp/127.0.0.1/25667
 printf 'PASS demo/test:fixture\r\nNICK demo\r\nUSER demo 0 * :Demo\r\nPING :ready\r\n' >&3

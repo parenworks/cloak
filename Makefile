@@ -4,7 +4,7 @@ CLOAK_SYSTEM = $(if $(filter 0 no false,$(WEB)),cloak,cloak/web)
 PREFIX ?= /usr/local
 BINDIR = $(PREFIX)/bin
 SERVICEDIR = /etc/systemd/system
-CONFDIR = /home/cloak/.config/cloak
+CONFDIR = /var/lib/cloak/config/cloak
 
 VERSION = $(shell grep ':version' cloak.asd | head -1 | sed 's/.*"\(.*\)".*/\1/')
 BINARY = bin/cloak
@@ -47,7 +47,7 @@ deploy: install service-install service-enable ## Full deployment: build, instal
 	@echo "  Config:  $(CONFDIR)/config.lisp"
 	@echo ""
 	@echo "Next steps:"
-	@echo "  1. Create cloak user: sudo useradd -r -s /usr/sbin/nologin -m -d /home/cloak cloak"
+	@echo "  1. Create cloak user: sudo useradd -r -s /usr/sbin/nologin -d /var/lib/cloak cloak"
 	@echo "  2. Generate config:   sudo -u cloak $(BINDIR)/cloak --generate-config"
 	@echo "  3. Edit config:       sudo -u cloak vi $(CONFDIR)/config.lisp"
 	@echo "  4. Start service:     sudo systemctl start cloak"

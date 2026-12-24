@@ -56,6 +56,7 @@ client listener, and optionally the web admin on WEB-SERVER."
   "Command-line entry point for CLoak.
 Starts the bouncer and blocks until interrupted."
   (setf *shutdown-requested* nil)
+  (cloak.config:locate-config)
   ;; Handle SIGTERM for clean shutdown (systemd, kill, etc.)
   #+sbcl
   (sb-sys:enable-interrupt sb-unix:sigterm
