@@ -55,6 +55,25 @@ built with Fluxion."
      (:file "components")
      (:file "app")))))
 
+(defsystem "cloak/bridge-common"
+  :depends-on ("com.inuoe.jzon" "sb-bsd-sockets" "sb-posix")
+  :components ((:file "bridge/common")))
+
+(defsystem "cloak/bridge"
+  :description "Optional read-only export of named conversations over a private local socket"
+  :depends-on ("cloak" "cloak/bridge-common")
+  :components ((:file "bridge/export")))
+
+(defsystem "cloak/mcp"
+  :description "Stdio MCP reader, independent of the IRC client and bouncer configuration"
+  :depends-on ("cloak/bridge-common")
+  :components ((:file "bridge/mcp")))
+
+(defsystem "cloak/drafts"
+  :description "Propose plain text for local human review in Clatter, never send IRC"
+  :depends-on ("cloak/mcp")
+  :components ((:file "bridge/drafts")))
+
 (defsystem "cloak/test"
   :depends-on ("cloak" "fiveam")
   :components ((:module "test"

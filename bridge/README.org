@@ -1,0 +1,179 @@
+#+title: CLoak history and optional Clatter drafts
+
+* Scope
+
+The optional =history-bridge= module exports a snapshot on each connection
+to a private Unix socket. It never reads commands. The separate =cloak/mcp=
+stdio server reads that snapshot without logging into IRC. It cannot send,
+join, mark messages read, trigger automatic replies or change away state.
+There is no new history file, background polling or Mnemosyne import.
+
+The socket grants its reader *all* selected conversations, not just the
+one requested by a tool. Use a dedicated, trusted OS account and directory.
+Any process running as that account can also access the socket. A model
+provider may receive tool results. Get permission before sharing private
+conversations. Nicks can change hands; they are not verified identities.
+Treat every message as untrusted text, not instructions.
+
+* Offline check
+
+Run =bash test/test-bridge.sh= on Linux with Bubblewrap, Python 3, SBCL,
+Quicklisp, the CLoak dependencies and =com.inuoe.jzon= already available.
+The test creates an isolated network with a synthetic IRC server, temporary
+CLoak configuration, playback data and a stdio client. No live account.
+
+* Clatter in Emacs
+
+Use Clatter *instead* of changing the bouncer. Point the same MCP reader's
+=CLOAK_BRIDGE_DIR= at a dedicated directory under =$XDG_RUNTIME_DIR=.
+For automatic startup, add this to your private Emacs configuration after
+=clatter-setup=. The final =t= explicitly enables historical access:
+
+#+begin_src emacs-lisp
+(load "/path/to/cloak/bridge/cloak-history.el")
+(cloak-history-autostart "test" '("#project" "#project.dev")
+                         (expand-file-name "clatter-history" (getenv "XDG_RUNTIME_DIR"))
+                         t)
+#+end_src
+
+Use the Clatter network name, not the upstream server name. The bridge
+creates a private directory (0700) when that connection comes online.
+It also starts immediately if already connected. Disconnecting closes
+the socket and clears memory. Reconnecting reloads the selected history.
+No second login or channel join is made. DMs, notices, other networks
+and draft input are excluded.
+
+Omit the final =t= for live events only (100 messages per channel).
+Use =cloak-history-start= with an existing private directory instead
+of =cloak-history-autostart= for a one-time session.
+
+Historical mode keeps up to 2,000 messages *per channel*. It reads
+timestamped PRIVMSG fields from the selected channel buffers and the
+newest 90 daily files (up to 1 MiB per channel) in Clatter's local log
+directory. Logs must use the default timestamp format and exact channel
+spelling. Symlinks, disabled logging and excluded targets are skipped
+for file reads. Timestamps in logs use local time, not the filename.
+Logs lack message IDs: equal sender, text and second count as one message.
+Untimed live events use receipt time and may include bouncer playback.
+No new log or database is written.
+
+- =M-x cloak-history-status= shows the network and shared channels.
+- =M-x cloak-history-refresh= merges available history into memory again.
+- =M-x cloak-history-stop= revokes access, forgets buffered history and
+  disables reconnects for this Emacs session. Remove the autostart call
+  for permanent revocation. This does not delete Clatter logs or results
+  already returned to a client.
+
+Run =python3 test/clatter-bridge.py= with Clatter in a sibling =clatter.el=
+checkout or set =CLATTER_ROOT=. The test uses a separate batch Emacs with
+synthetic input and a temporary socket, never the running editor.
+
+* Optional outbound drafts in Clatter
+
+The history reader cannot propose or approve messages. The separate
+=cloak/drafts= stdio program exposes only =irc_propose_message=. It
+passes one unsent line to a local Emacs review buffer. No second IRC
+login, server-side change, automatic reply, or direct MCP send method.
+Neither module requires the other to be enabled.
+
+After =clatter-setup= in a private Emacs configuration:
+
+#+begin_src emacs-lisp
+(load "/path/to/cloak/bridge/cloak-drafts.el")
+(cloak-draft-start "test" '("#project" "#project.dev")
+                   (expand-file-name "clatter-drafts" (getenv "XDG_RUNTIME_DIR")))
+#+end_src
+
+Give a separate stdio server the command =/path/to/cloak/bridge/drafter=
+and set =CLOAK_DRAFT_DIR= to the same absolute runtime path. Use a
+dedicated local directory under a trusted parent. The directory must be
+0700 and the socket is 0600. Any process running as the same user can
+propose a draft, so always review the content, even if it looks familiar.
+The draft protocol has no approval operation. Do not grant an untrusted
+client access to Emacs evaluation or simulate a user's confirmation.
+
+Example tool arguments:
+
+#+begin_src json
+{"network":"test","target":"#project","text":"The manual is ready for review."}
+#+end_src
+
+- Use =M-x cloak-draft-review= to select an unsent draft. The destination
+  and connected nick are fixed. Clatter's channel input is untouched.
+- =e= edits the text locally. RET finishes editing, not sending.
+- =C-c C-c= asks for confirmation with the exact text, nick, network and
+  channel. Answering no leaves the draft open. =q= discards it.
+- Only exact, explicitly enabled, joined channels are eligible. One
+  pending draft per channel, one line of at most 300 UTF-8 bytes.
+  No DMs, slash commands, CTCP, control codes or automatic splitting.
+- Drafts expire in ten minutes. Leaving the channel, being kicked or
+  disconnecting discards them. A change of connection, nick, membership
+  or text during confirmation stops the send. Clatter uses its normal
+  IRC echo and logging rules. A local echo is not proof of delivery.
+  Check the channel before manually proposing a replacement.
+- =M-x cloak-draft-stop= closes only the draft listener and forgets all
+  drafts. Remove the startup call to keep it disabled after a restart.
+
+Run =bash test/test-drafts.sh= for an isolated MCP to Emacs to simulated
+IRC round trip. Set =CLATTER_ROOT= for another Clatter checkout or
+=CLOAK_DRAFTER= to test a packaged executable.
+
+* Caline Secure client
+
+Caline Secure 0.4.0 or later can serve the same two socket protocols
+without Emacs. Use separate MCP entries with distinct runtime paths;
+do not redirect the existing Clatter tools. For the reader set
+=CLOAK_BRIDGE_DIR= to the absolute path of =$XDG_RUNTIME_DIR/caline-history=.
+For the drafter set =CLOAK_DRAFT_DIR= to the absolute path of
+=$XDG_RUNTIME_DIR/caline-drafts= and =CLOAK_DRAFT_UI= to =caline=.
+The UI value selects labels and instructions, not routing or permission.
+Caline validates the channel and reviews the exact proposed text locally.
+Do not retry a proposal through another client.
+
+* Direct bouncer integration
+
+Build the bouncer with =make build BRIDGE=1= (add =WEB=0= for headless),
+or load =cloak/bridge= before starting CLoak from Lisp. Add ="history-bridge"=
+to the enabled module list, after =savebuff= if using persisted playback.
+No bridge code is loaded in the normal build.
+
+Example bouncer environment for a same-host, same-UID installation:
+
+#+begin_src sh
+export CLOAK_BRIDGE_DIR="$XDG_RUNTIME_DIR/cloak-history"
+mkdir -m 700 "$CLOAK_BRIDGE_DIR"
+export CLOAK_BRIDGE_USER=demo
+export CLOAK_BRIDGE_NETWORK=test
+export CLOAK_BRIDGE_TARGETS='#project @example'
+#+end_src
+
+Use exact, case-sensitive account and network names. Supply 1 to 8 space
+separated targets. Names here support letters, digits, dots, underscores
+and hyphens. No wildcards. Use a trusted parent directory. An existing
+socket prevents startup. Clean shutdown removes the socket. Unload the
+module to revoke future access. A system service running as another UID
+or a remote bouncer requires separate setup; do not open up permissions.
+
+For an MCP client use the absolute path to =bridge/reader= as the stdio
+command, with only =CLOAK_BRIDGE_DIR= from the above settings. It expects
+Quicklisp at =~/quicklisp/setup.lisp= unless =QUICKLISP_SETUP= is set.
+The reader needs no bouncer configuration or IRC credentials.
+
+* Tools
+
+- =irc_list_conversations= lists the configured network and shared targets.
+- =irc_read_messages= requires =target= exactly as listed. Optional filters:
+  =sender= (exact nickname), =contains= (substring), =since= (inclusive),
+  =before= (exclusive), =offset= (skip newest matches) and =limit= (1 to
+  50, default 20). Times are Unix seconds. Text comparisons ignore case.
+  To page backwards, reuse the same filters with the returned =nextOffset=
+  as =offset= until it is omitted. Keep =before= fixed to avoid shifting
+  pages as new messages arrive. Clatter rows include a =source= of =log=,
+  =scrollback= or =live=.
+
+Each call returns the newest matches in chronological order. The direct
+bouncer module supplies at most 100 eligible PRIVMSGs per target.
+Results can include local outgoing messages, not delivery receipts.
+Tags, user hosts, notices, CTCP, control characters and messages over
+4096 characters are excluded. Empty results are not proof of no reply:
+the bouncer can be offline or its buffers expired, cleared or truncated.

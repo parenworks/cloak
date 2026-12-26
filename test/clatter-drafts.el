@@ -1,0 +1,152 @@
+;;; clatter-drafts.el --- Synthetic IRC and MCP draft integration -*- lexical-binding: t; -*-
+
+(require 'ert)
+(require 'cloak-drafts)
+
+(defun draft-test-wait (predicate)
+  (let ((end (+ 10 (float-time))))
+    (while (and (not (funcall predicate)) (< (float-time) end))
+      (accept-process-output nil 0.03))
+    (should (funcall predicate))))
+
+(defun draft-test-rpc (input)
+  ;; Let Emacs service the local proposal socket while the MCP client waits.
+  (with-temp-buffer
+    (let ((process (make-process :name "test-drafter" :buffer (current-buffer)
+                                 :connection-type 'pipe :coding 'utf-8-unix
+                                 :command (list (or (getenv "CLOAK_DRAFTER")
+                                                    (expand-file-name "bridge/drafter")))
+                                 :stderr (get-buffer-create "*drafter stderr*") :sentinel #'ignore)))
+      (process-send-string process input)
+      (process-send-eof process)
+      (draft-test-wait (lambda () (not (process-live-p process))))
+      (should (zerop (process-exit-status process)))
+      (mapcar (lambda (line) (json-parse-string line :object-type 'plist :array-type 'list))
+              (split-string (buffer-string) "\n" t)))))
+
+(defun draft-test-bridge (conn channel)
+  (let* ((dir (getenv "CLOAK_DRAFT_DIR"))
+         (socket (expand-file-name "draft.sock" dir))
+         (original "Draft 100% \"quoted\"")
+         (edited (concat "Reviewed " (string #x2603) " at 100%"))
+         (request (lambda (id name args)
+                    (concat (json-serialize
+                             (list :jsonrpc "2.0" :id id :method "tools/call"
+                                   :params (list :name name :arguments args))) "\n")))
+         (args (list :network "fixture" :target "#project" :text original))
+         (responses
+          (draft-test-rpc
+           (concat "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n"
+                   "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n"
+                   "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n"
+                   (funcall request 3 "irc_send_message" args)
+                   (funcall request 4 "irc_propose_message" (append args '(:approved t)))
+                   (funcall request 5 "irc_propose_message" args)
+                   (funcall request 6 "irc_propose_message" args)))))
+    (should (= #o600 (file-modes socket)))
+    (should (= #o700 (file-modes dir)))
+    (should (equal '("irc_propose_message")
+                   (mapcar (lambda (tool) (plist-get tool :name))
+                           (plist-get (plist-get (nth 1 responses) :result) :tools))))
+    (dolist (n '(2 3))
+      (should (= -32602 (plist-get (plist-get (nth n responses) :error) :code))))
+    (should (eq :false (plist-get (plist-get (nth 4 responses) :result) :isError)))
+    (should (eq t (plist-get (plist-get (nth 5 responses) :result) :isError)))
+    (should (= 1 (length cloak-draft--pending)))
+    (let ((review (cdar cloak-draft--pending)) (confirmed 0))
+      (with-current-buffer review
+        (should (equal original (cloak-draft-text cloak-draft--item)))
+        (should (eq (key-binding (kbd "e")) #'cloak-draft-edit))
+        (should (eq (key-binding (kbd "q")) #'cloak-draft-discard))
+        (should (string-match-p "demo on fixture to #project" (buffer-string)))
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
+          (cloak-draft-send))
+        (should cloak-draft--item)
+        (cl-letf (((symbol-function 'read-from-minibuffer) (lambda (&rest _) edited)))
+          (cloak-draft-edit))
+        (should (equal (with-current-buffer channel (buffer-string)) "Unfinished user input"))
+        (cl-letf (((symbol-function 'yes-or-no-p)
+                   (lambda (prompt &rest _)
+                     (cl-incf confirmed)
+                     (should (string-search "demo on fixture to #project" prompt))
+                     (should (string-search edited prompt))
+                     t)))
+          (call-interactively (key-binding (kbd "C-c C-c")))))
+      (should (= confirmed 1))
+      (should-not (buffer-live-p review))
+      (should-not cloak-draft--pending)
+      (should-error (cloak-draft-send) :type 'user-error))
+    (dolist (text (list "" "  " "/join #other" " /quit" "text\nmore" "text\rmore"
+                        "\001ACTION test\001" (string #x202e) (make-string 151 #x3bb)))
+      (should (equal "invalid" (cloak-draft--propose "fixture" "#project" text))))
+    (dolist (target '("#PROJECT" "#project2" "@user" "#project,#other"))
+      (should (equal "invalid" (cloak-draft--propose "fixture" target original))))
+    (should (equal "invalid" (cloak-draft--propose "wrong" "#project" original)))
+    (should (equal "offline" (cloak-draft--propose "fixture" "#other" original)))
+    (dolist (action '(discard part kick disconnect expiry changed-nick changed-text changed-process))
+      (clatter-nick-add channel "demo")
+      (should (equal "pending" (cloak-draft--propose "fixture" "#project" original)))
+      (let ((review (cdar cloak-draft--pending))
+            (process (clatter-connection-process conn)))
+        (with-current-buffer review
+          (pcase action
+            ('discard (cloak-draft-discard))
+            ('part (run-hook-with-args 'clatter-part-hook conn '("demo" "u" "h") "#project" ""))
+            ('kick (run-hook-with-args 'clatter-kick-hook conn "#project" '("other") "demo" ""))
+            ('disconnect (run-hook-with-args 'clatter-disconnect-hook "fixture" "test"))
+            (_
+             (cl-letf (((symbol-function 'yes-or-no-p)
+                        (lambda (&rest _)
+                          (pcase action
+                            ('expiry (setf (cloak-draft-expires cloak-draft--item) 0))
+                            ('changed-nick (setf (clatter-connection-nick conn) "other"))
+                            ('changed-text (setf (cloak-draft-text cloak-draft--item) "edited"))
+                            ('changed-process (setf (clatter-connection-process conn) nil)))
+                          t)))
+               (should-error (cloak-draft-send) :type 'user-error))
+             (setf (clatter-connection-nick conn) "demo" (clatter-connection-process conn) process)
+             (when (buffer-live-p review) (cloak-draft-discard)))))
+        (should-not (buffer-live-p review))))
+    (clatter-nick-remove channel "demo")
+    (should (equal "offline" (cloak-draft--propose "fixture" "#project" original)))
+    (clatter-nick-add channel "demo")
+    (should (equal "pending" (cloak-draft--propose "fixture" "#project" original)))
+    (cloak-draft-stop)
+    (should-not cloak-draft--pending)
+    (should-not (file-exists-p socket))
+    (concat "PRIVMSG #project :" edited "\r\n")))
+
+(ert-deftest draft-test-human-gate ()
+  (let* ((root (make-temp-file "cloak-draft-" t))
+         (path (expand-file-name "fake-irc.sock" root))
+         (process-environment (copy-sequence process-environment))
+         (clatter-connections (make-hash-table :test 'equal))
+         (channel (generate-new-buffer " *fake channel*"))
+         (clatter--buffer-alist (list (cons (cons "fixture" "#project") channel)))
+         (wire "")
+         (peer (make-network-process :name "fake-irc" :family 'local :server t
+                                     :service path :coding 'binary :noquery t
+                                     :filter (lambda (_ bytes) (setq wire (concat wire bytes)))))
+         (proc (make-network-process :name "demo" :family 'local :service path :noquery t
+                                     :coding 'utf-8-unix))
+         (conn (clatter-connection--create :network-id "fixture" :state :connected
+                                           :nick "demo" :process proc :cap-enabled '("echo-message"))))
+    (unwind-protect
+        (let ((clatter-self-echo-mode 'server))
+          (puthash "fixture" conn clatter-connections)
+          (with-current-buffer channel
+            (setq-local clatter--network "fixture" clatter--target "#project"
+                        clatter--buffer-type 'channel clatter--nick-list (make-hash-table :test 'equal))
+            (clatter-nick-add channel "demo")
+            (insert "Unfinished user input"))
+          (setenv "CLOAK_DRAFT_DIR" (expand-file-name "drafts" root))
+          (cloak-draft-start "fixture" '("#project" "#other") (getenv "CLOAK_DRAFT_DIR"))
+          (let ((expected (draft-test-bridge conn channel)))
+            (draft-test-wait (lambda () (string-search "\n" wire)))
+            (accept-process-output nil 0.05)
+            (should (equal (decode-coding-string wire 'utf-8-unix) expected))))
+      (cloak-draft-stop)
+      (delete-process proc)
+      (delete-process peer)
+      (kill-buffer channel)
+      (delete-directory root t))))

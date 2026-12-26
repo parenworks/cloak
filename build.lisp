@@ -9,6 +9,8 @@
 ;; Load all dependencies
 (let ((system (or (uiop:getenv "CLOAK_SYSTEM") "cloak/web")))
   (ql:quickload system :silent t)
+  (when (equal (uiop:getenv "BRIDGE") "1")
+    (ql:quickload "cloak/bridge" :silent t))
   ;; Ensure Clack handler is fully loaded (Clack lazy-loads handlers
   ;; at runtime via ASDF/Quicklisp which fails in standalone images)
   (when (string= system "cloak/web")

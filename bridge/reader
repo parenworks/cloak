@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+exec sbcl --noinform --no-sysinit --no-userinit --non-interactive \
+  --load "${QUICKLISP_SETUP:-$HOME/quicklisp/setup.lisp}" \
+  --load "$(dirname "$(realpath "$0")")/start.lisp"

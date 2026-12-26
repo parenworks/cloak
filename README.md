@@ -19,6 +19,11 @@ any messages you missed.
 - **TLS** - both upstream (to server) and downstream (to clients)
 - **SASL** - relay SASL authentication to upstream servers
 
+An optional [read-only MCP bridge](bridge/README.org) can share selected
+conversations locally without attaching a client. It is off by default.
+A separate opt-in Clatter tool can propose a channel message. Only the
+person reviewing it in Emacs can confirm sending through Clatter.
+
 ### IRCv3
 - CAP negotiation (302)
 - Message tags passthrough (server-time, msgid, batch)
