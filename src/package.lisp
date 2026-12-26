@@ -146,7 +146,8 @@
 
 (defpackage #:cloak.operations
   (:use #:cl)
-  (:export #:record-event #:recent-events #:last-saved))
+  (:export #:record-event #:recent-events #:last-saved
+           #:start-storage #:stop-storage #:restore-state #:queue-state #:storage-status))
 
 (defpackage #:cloak.downstream
   (:use #:cl #:cloak.protocol)

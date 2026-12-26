@@ -639,6 +639,7 @@ Throttled to avoid overwhelming single-threaded clients (e.g. Emacs)."
           cloak:*version*)
   (setf (bouncer-running-p bouncer) t)
   (setf *bouncer* bouncer)
+  (cloak.operations:start-storage)
   ;; Scan for third-party plugins
   (cloak.modules:scan-plugins)
   ;; Load enabled modules
@@ -683,6 +684,7 @@ Throttled to avoid overwhelming single-threaded clients (e.g. Emacs)."
   ;; Flush savebuff after relay traffic stops, not just on its next timer.
   (dolist (module (cloak.modules:list-active-modules))
     (cloak.modules:unload-module (cloak.modules:module-name module) bouncer))
+  (cloak.operations:stop-storage)
   (setf *bouncer* nil)
   (cloak-log "[CLoak] Bouncer stopped~%"))
 

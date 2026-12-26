@@ -159,7 +159,16 @@ Fluxion delivers keyed network and event rows through session-specific Lattice
 cells. A separate worker samples the bouncer every two seconds for active
 admin sessions. It sends changed read-only panels and a stream heartbeat, not
 the whole application. Configuration and private message bodies are not
-recovery roots. The operational event window is in memory, not a durable log.
+recovery roots. By default, the operational event window is in memory.
+
+### Optional Kairos storage
+
+The [private Kairos worker](kairos/README.md) persists the last 100 events,
+per-device positions and ordered playback in encrypted Kairos databases.
+It needs no network port and runs separately from the public demo and IRC
+threads. Existing module files remain **unencrypted** recovery copies.
+This is bounded snapshot persistence, not permanent message archiving or
+a guarantee that every received message has reached disk.
 
 Configure your IRC client to connect to CLoak:
 - **Server**: localhost (or your server IP)

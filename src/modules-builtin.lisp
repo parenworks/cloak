@@ -321,7 +321,7 @@ PRIVMSG NickServ :GHOST myname mypass"
 (defmethod on-load ((mod savebuff-module) bouncer)
   (cloak-log "[CLoak] Module loaded: savebuff~%")
   ;; Restore saved buffers
-  (let ((data (load-module-data "savebuff")))
+  (let ((data (restore-module-snapshot "savebuff")))
     (when data
       (let ((count 0))
         (loop for (key . messages) in data
@@ -363,9 +363,9 @@ PRIVMSG NickServ :GHOST myname mypass"
                                        messages))
                          data))))
              (cloak.bouncer:bouncer-buffers bouncer))
-    (when data
-      (save-module-data "savebuff" data)
-      (cloak.operations:record-event :saved "Playback saved"))))
+    ;; An empty generation must supersede old playback after the final clear.
+    (save-module-data "savebuff" data)
+    (cloak.operations:record-event :saved "Playback saved")))
 
 (defmethod on-unload ((mod savebuff-module) bouncer)
   ;; Let an in-flight write finish before stopping the timer and flushing.
@@ -1166,7 +1166,7 @@ user/network/ident (ident = IRC USER username)."))
 
 (defmethod on-load ((mod clientbuffer-module) bouncer)
   (declare (ignore bouncer))
-  (let ((data (load-module-data "clientbuffer")))
+  (let ((data (restore-module-snapshot "clientbuffer")))
     (when data
       (loop for (key time) on data by #'cddr
             do (setf (gethash (string key) (cb-positions mod)) time))))

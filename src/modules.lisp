@@ -172,23 +172,34 @@ NAME is used for the thread name. Returns the timer thread."
     (when (probe-file path)
       (handler-case
           (with-open-file (in path :direction :input)
-            (read in nil nil))
+            (let ((*read-eval* nil)) (values (read in) t)))
         (error (e)
-          (cloak-log "[CLoak] Failed to load data for module ~a: ~a~%"
-                  module-name e)
+          (cloak-log "[CLoak] Failed to load data for module ~a (~a)~%"
+                  module-name (type-of e))
           nil)))))
+
+(defun restore-module-snapshot (name)
+  (multiple-value-bind (rows available-p) (load-module-data name)
+    (cloak.operations:restore-state name rows available-p)))
+
+(defvar *snapshot-lock* (bt:make-lock "module snapshot publication"))
 
 (defun save-module-data (module-name data)
   "Save DATA (a plist or s-expression) for MODULE-NAME."
   (let ((path (module-data-path module-name)))
     (ensure-directories-exist path)
-    (with-open-file (out path :direction :output
-                              :if-exists :supersede
-                              :if-does-not-exist :create)
-      (let ((*print-pretty* t)
-            (*print-case* :downcase))
-        (prin1 data out)
-        (terpri out)))
+    (bt:with-lock-held (*snapshot-lock*)
+      (uiop:with-temporary-file (:pathname tmp :stream out :direction :output
+                                 :directory (module-data-dir) :keep t)
+        (let ((*print-pretty* t) (*print-case* :downcase))
+          (prin1 data out)
+          (terpri out))
+        (finish-output out)
+        (sb-posix:fsync (sb-sys:fd-stream-fd out))
+        :close-stream
+        (uiop:rename-file-overwriting-target tmp path))
+      (when (member module-name '("savebuff" "clientbuffer") :test #'equal)
+        (cloak.operations:queue-state module-name data)))
     path))
 
 ;;; --- Module Registry ---

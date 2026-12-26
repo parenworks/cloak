@@ -2,7 +2,7 @@
 
 (defsystem "cloak"
   :name "cloak"
-  :version "0.6.0"
+  :version "0.7.0"
   :author "Glenn Thompson"
   :license "MIT"
   :description "An IRC bouncer written in Common Lisp with a Fluxion web interface"
@@ -12,6 +12,7 @@ Features include IRCv3 support, SASL authentication, message buffering
 with per-client playback, TLS on both sides, and a live web admin panel
 built with Fluxion."
   :depends-on ("iolib"
+               "sb-posix"
                "bordeaux-threads"
                "cl+ssl"
                "flexi-streams"
@@ -32,6 +33,7 @@ built with Fluxion."
      (:file "config")
      (:file "protocol")
      (:file "operations")
+     (:file "persistence")
      (:file "buffer")
      (:file "upstream")
      (:file "downstream")

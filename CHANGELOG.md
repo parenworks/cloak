@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 - Kairos snapshots
+
+- Add optional, encrypted Kairos persistence for ordered playback, client
+  cursors and recent operational events, with a separate worker and verified
+  recovery before each generation is published.
+- Publish the module recovery files atomically and save empty playback when
+  the last buffer is cleared. Show worker state in Diagnostics.
+- Add a public Fluxion site with a session-local disconnect and replay demo.
+
 ## 0.6.0 - Operations console
 
 - Introduce the CLoak mark, local typefaces, responsive navigation and light and dark themes.

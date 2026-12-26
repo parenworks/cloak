@@ -2,7 +2,7 @@
 
 (in-package #:cloak)
 
-(defvar *version* "0.6.0")
+(defvar *version* "0.7.0")
 
 (defun version ()
   "Return CLoak version string."

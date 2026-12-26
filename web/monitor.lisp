@@ -181,7 +181,7 @@
   (spinneret:with-html-string
     (:div :id (comp:component-id self)
       (:div :class "page-header" (:h1 "Events")
-        (:p :class "subtitle" "Last 100 operational events since startup. Times in UTC."))
+        (:p :class "subtitle" "Last 100 operational events. Times in UTC."))
       (:section :class "card" (:raw (session-view self "activity"))))))
 
 (comp:defcomponent diagnostics
@@ -208,6 +208,7 @@
         (:section :class "card mt-2"
           (:div :class "card-header" (:h3 "Runtime"))
           (:raw (details "Bouncer" (cloak:version) "Web server" (server:app-server *web-app*)
+                         "Storage" (cloak.operations:storage-status)
                          "Last playback save" (utc-date (cloak.operations:last-saved))))
           (:p "Accepting means the listener loop is advancing. Check TLS and IRC from outside the host with "
               (:code "test/check-listener.py") "."))))))
