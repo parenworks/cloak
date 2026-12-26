@@ -58,7 +58,7 @@ repository root. It uses only disposable fixtures and loopback sockets.
 4. Keep the original module files through a comparison period. Check
    playback, positions, and a clean restart before relying on the snapshots.
    Monitor worker time and memory as data grows. A read times out after
-   12 seconds and a write after 40. An unreadable database is preserved
+   30 seconds and a write after 40. An unreadable database is preserved
    until the issue is corrected and the process restarted. If the credential
    itself is missing, systemd can fail before launching the bouncer.
 5. To roll back, disable only the optional drop-in, reload systemd and

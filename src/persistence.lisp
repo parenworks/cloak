@@ -23,7 +23,7 @@
   ;; Use a one-way pipe, never command arguments or a plaintext temp file.
   (let* ((load-p (equal op "read"))
          (proc (sb-ext:run-program
-                "/usr/bin/timeout" (list "-k" "1" (if load-p "12" "40") (enabled-p) op name)
+                "/usr/bin/timeout" (list "-k" "1" (if load-p "30" "40") (enabled-p) op name)
                 :wait nil :input (when (not load-p) :stream)
                 :output (when load-p :stream) :error nil :external-format :utf-8))
          (result nil))
