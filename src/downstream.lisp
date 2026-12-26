@@ -25,6 +25,8 @@
                     :documentation "T once the USER command has been received; auth completes once CAP negotiation also ends.")
    (read-thread :initform nil :accessor client-read-thread)
    (setup-deadline :initform nil :accessor client-setup-deadline)
+   (setup-phase :initform :handshake :accessor client-setup-phase)
+   (attached-at :initform nil :accessor client-attached-at)
    (lock :initform (bt:make-lock "client-lock") :accessor client-lock)
    ;; Callbacks
    (message-handler :initarg :message-handler :accessor client-message-handler
@@ -40,6 +42,12 @@
 (defparameter *registration-seconds* 30)
 (defvar *pending-clients* nil)
 (defvar *pending-lock* (bt:make-lock "pending downstream clients"))
+(defvar *expired-handshakes* 0)
+(defvar *expired-registrations* 0)
+(defvar *at-capacity* 0)
+(defvar *last-accepted* nil)
+(defvar *last-poll* nil)
+(defvar *bound-address* nil)
 
 (defun setup-deadline (seconds)
   (+ (get-internal-real-time) (* seconds internal-time-units-per-second)))
@@ -50,6 +58,7 @@
     (unless (eq :expired (client-setup-deadline client))
       (setf *pending-clients* (delete client *pending-clients*)
             (client-setup-deadline client) nil
+            (client-attached-at client) (get-universal-time)
             (client-authenticated-p client) t))))
 
 (defun expire-pending-clients (&key all)
@@ -60,6 +69,12 @@
       (dolist (client *pending-clients*)
         (let ((deadline (client-setup-deadline client)))
           (when (and (numberp deadline) (or all (<= deadline now)))
+            (unless all
+              (if (eq :handshake (client-setup-phase client))
+                  (progn (incf *expired-handshakes*)
+                         (cloak.operations:record-event :listener "TLS handshake expired"))
+                  (progn (incf *expired-registrations*)
+                         (cloak.operations:record-event :listener "IRC registration expired"))))
             (setf (client-setup-deadline client) :expired)
             (ignore-errors
               (iolib:shutdown (client-socket client) :read t :write t)))))
@@ -151,6 +166,24 @@
 (defvar *listener-thread* nil)
 (defvar *listener-context* nil)
 
+(defun listener-snapshot ()
+  "Report accept-loop progress separately from socket binding and external TLS."
+  (bt:with-lock-held (*pending-lock*)
+    (let* ((thread *listener-thread*)
+           (alive (and thread (bt:thread-alive-p thread)))
+           (fresh (and *last-poll*
+                       (< (- (get-internal-real-time) *last-poll*)
+                          (* 4 internal-time-units-per-second)))))
+      (list :address *bound-address* :tls (not (null *listener-context*))
+            :state (cond ((not (and *listener-socket* alive)) :stopped)
+                         ((not fresh) :stalled)
+                         ((>= (length *pending-clients*) *max-pending-clients*) :full)
+                         (t :polling))
+            :limit *max-pending-clients* :pending (length *pending-clients*)
+            :handshakes (count :handshake *pending-clients* :key #'client-setup-phase)
+            :last *last-accepted* :rejected *at-capacity*
+            :tls-timeouts *expired-handshakes* :irc-timeouts *expired-registrations*))))
+
 (defun serve-client (client context on-connect)
   "Run setup and subsequent reads on the same client thread."
   (unwind-protect
@@ -166,7 +199,8 @@
              (bt:with-lock-held (*pending-lock*)
                (when (eq :expired (client-setup-deadline client))
                  (return-from serve-client))
-               (setf (client-setup-deadline client) (setup-deadline *registration-seconds*)))
+               (setf (client-setup-phase client) :registration
+                     (client-setup-deadline client) (setup-deadline *registration-seconds*)))
              (cloak-log "[CLoak] Client connected from ~a~%" (iolib:remote-host socket))
              ;; Install the registration handler before reading pipelined input.
              (when on-connect (funcall on-connect client))
@@ -180,7 +214,9 @@
     (unwind-protect
          (progn
            (bt:with-lock-held (*pending-lock*)
+             (setf *last-accepted* (get-universal-time))
              (when (>= (length *pending-clients*) *max-pending-clients*)
+               (incf *at-capacity*)
                (return-from start-client-worker))
              (setf (client-setup-deadline client) (setup-deadline *handshake-seconds*))
              (push client *pending-clients*))
@@ -194,6 +230,8 @@
         do (expire-pending-clients)
            (handler-case
                (let ((peer (iolib:accept-connection socket :wait 1)))
+                 (bt:with-lock-held (*pending-lock*)
+                   (setf *last-poll* (get-internal-real-time)))
                  (when peer (start-client-worker peer context on-connect)))
              (error (e)
                (cloak-log "[CLoak] Accept error: ~a~%" e)
@@ -226,6 +264,9 @@ ON-CONNECT is called with each new downstream-client."
                                    (iolib:lookup-hostname host))
                                :port port)
            (iolib:listen-on sock :backlog 128)
+           (setf *bound-address* (format nil "~a:~d" host port)
+                 *last-poll* (get-internal-real-time))
+           (cloak.operations:record-event :listener "Listener started" *bound-address*)
            (setf *listener-socket* sock
                  *listener-thread*
                  (bt:make-thread

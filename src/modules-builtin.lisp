@@ -100,12 +100,12 @@
   nil)
 
 (defmethod module-settings-html ((mod nickserv-module))
+  (declare (ignore mod))
   (spinneret:with-html-string
     (:div :class "form-group"
-      (:label :class "form-label" "NickServ Password")
-      (:input :class "form-input" :type "password" :name "password"
-              :placeholder "NickServ password"
-              :value (or (nickserv-password mod) "")))))
+      (:label :class "form-label" :for "nickserv-password" "NickServ Password")
+      (:input :class "form-input" :type "password" :name "password" :id "nickserv-password"
+              :autocomplete "new-password" :placeholder "Leave blank to keep existing password"))))
 
 (defmethod on-save-settings ((mod nickserv-module) params)
   (let ((pw (cdr (assoc :password params))))
@@ -340,6 +340,7 @@ PRIVMSG NickServ :GHOST myname mypass"
                          (cloak.buffer:buffer-push buffer raw msgid time)
                          (incf count))))))
         (when (plusp count)
+          (cloak.operations:record-event :playback "Messages restored" count)
           (cloak-log "[CLoak] Savebuff: restored ~d messages across ~d buffers~%"
                   count (length data))))))
   ;; Start periodic save timer
@@ -363,7 +364,8 @@ PRIVMSG NickServ :GHOST myname mypass"
                          data))))
              (cloak.bouncer:bouncer-buffers bouncer))
     (when data
-      (save-module-data "savebuff" data))))
+      (save-module-data "savebuff" data)
+      (cloak.operations:record-event :saved "Playback saved"))))
 
 (defmethod on-unload ((mod savebuff-module) bouncer)
   ;; Let an in-flight write finish before stopping the timer and flushing.

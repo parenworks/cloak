@@ -1,4 +1,4 @@
-# CLoak
+# ![CLoak](brand/github.png)
 
 An IRC bouncer written in Common Lisp with a [Fluxion](https://github.com/parenworks/Fluxion) web admin interface.
 
@@ -30,14 +30,16 @@ person reviewing it in Emacs can confirm sending through Clatter.
 - CHATHISTORY integration
 - Labeled responses
 
-### Web Admin (Fluxion)
-- Dashboard with connection status and uptime
-- Network management (add/edit/remove)
-- User management
-- Buffer viewer
-- Module management
-- Config editor
-- Live log viewer
+### Operations console (Fluxion)
+- See attached clients, registered networks, joined channels and message counts.
+- Inspect connection setup, timeouts, playback and the last 100 operational events.
+- Manage accounts, networks, autojoin, modules and server settings.
+- Search a playback buffer without exporting its contents.
+- Switch between light and dark themes. Both use local fonts and [CLoak artwork](brand/README.org).
+
+The console is for accounts with `:admin-p t`. Check this setting before
+upgrading. IRC accounts without that flag can still connect to the bouncer.
+Keep the HTTP interface private. The console has access to all users' playback.
 
 ### Modules
 - Extensible module system (similar to ZNC)
@@ -50,9 +52,21 @@ person reviewing it in Emacs can confirm sending through Clatter.
 
 ## Screenshots
 
+All screenshots use a disposable bouncer, simulated networks and synthetic messages.
+
+![Sign in](images/login.png)
+
 ### Dashboard
 ![Dashboard](images/dashboard.png)
-At-a-glance overview showing uptime, connected networks, attached clients, active channels, and buffered messages. Network status and connected clients are listed below.
+The connection path links to clients, listener diagnostics and upstream networks.
+The top bar's Live indicator tracks the browser stream, not IRC health.
+[Light theme](images/light.png) | [Mobile](images/mobile.png)
+
+### Diagnostics
+![Listener diagnostics](images/diagnostics.png)
+Accepting means the accept loop has made progress within four seconds.
+Setup counts exclude authenticated clients and are not the kernel accept queue.
+Use the external TLS and IRC check below to verify reachability.
 
 ### Networks
 ![Networks](images/networks.png)
@@ -64,13 +78,14 @@ ZNC-style module system with enable/disable toggles and inline settings. Modules
 
 ### Configuration
 ![Configuration](images/config.png)
-Edit IRC listener settings (host, port, TLS), web admin binding, and log level directly from the browser. Also provides raw config access for advanced users.
+Edit the IRC listener, web interface and playback settings. The configuration
+preview omits account hashes and server passwords.
 
 ## Dependencies
 
 - SBCL (or CCL)
 - Quicklisp
-- [Fluxion](https://github.com/parenworks/Fluxion) (optional, for the web admin)
+- [Fluxion](https://github.com/parenworks/Fluxion) (optional, tested with `a615ea94c9d122849a8c16eb367e3737c69e0199` for the console)
 
 ## Quick Start
 
@@ -85,6 +100,7 @@ To include the web admin, clone Fluxion into Quicklisp's local projects and load
 
 ```bash
 git clone https://github.com/parenworks/Fluxion.git ~/quicklisp/local-projects/fluxion
+git -C ~/quicklisp/local-projects/fluxion switch --detach a615ea94c9d122849a8c16eb367e3737c69e0199
 ```
 
 ```lisp
@@ -130,6 +146,19 @@ and shutdown using Python 3, OpenSSL and Bubblewrap. For a live TLS endpoint,
 certificate and an IRC capability response without logging in. The web
 admin health endpoint alone does not check the IRC listener.
 
+For the console regression test, build the standalone image, install Chromium
+and run `uv run --no-project --with playwright python test/console.py "$(mktemp -d)"`.
+The test starts three loopback IRC peers and captures the running interface.
+It checks restricted routes, redaction, validation, live updates, two tabs,
+reconnection and phone layouts. Pass an existing output directory to retain
+the screenshots and runtime log.
+
+Fluxion delivers keyed network and event rows through session-specific Lattice
+cells. A separate worker samples the bouncer every two seconds for active
+admin sessions. It sends changed read-only panels and a stream heartbeat, not
+the whole application. Configuration and private message bodies are not
+recovery roots. The operational event window is in memory, not a durable log.
+
 Configure your IRC client to connect to CLoak:
 - **Server**: localhost (or your server IP)
 - **Port**: 6697 (TLS)
@@ -138,7 +167,7 @@ Configure your IRC client to connect to CLoak:
 ## Configuration
 
 Config defaults to `~/.config/cloak/config.lisp` or `$XDG_CONFIG_HOME/cloak/config.lisp`.
-The saved image retains the config path resolved at build time. Module data
+The standalone image discovers its configuration at runtime. Module data
 uses the runtime `$XDG_DATA_HOME` or `~/.local/share`. Check both paths
 before replacing a service image. A missing config is migrated from
 `~/.cloak/config.lisp` or generated on first run.

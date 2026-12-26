@@ -2,7 +2,7 @@
 
 (defsystem "cloak"
   :name "cloak"
-  :version "0.5.0"
+  :version "0.6.0"
   :author "Glenn Thompson"
   :license "MIT"
   :description "An IRC bouncer written in Common Lisp with a Fluxion web interface"
@@ -31,6 +31,7 @@ built with Fluxion."
     ((:file "package")
      (:file "config")
      (:file "protocol")
+     (:file "operations")
      (:file "buffer")
      (:file "upstream")
      (:file "downstream")
@@ -45,14 +46,16 @@ built with Fluxion."
                "spinneret"
                "fluxion"
                "fluxion/client"
-               "woo")
+               "fluxion/hunchentoot")
   :serial t
   :components
   ((:module "web"
     :serial t
     :components
     ((:file "package")
+     (:file "console")
      (:file "components")
+     (:file "monitor")
      (:file "app")))))
 
 (defsystem "cloak/bridge-common"

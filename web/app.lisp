@@ -2,8 +2,6 @@
 
 (in-package #:cloak.web)
 
-(defvar *web-app* nil "The running Fluxion web app instance.")
-
 ;;; -------------------------------------------------------
 ;;; CSS (embedded for single-binary deployment)
 ;;; -------------------------------------------------------
@@ -30,42 +28,36 @@
           nil))
 
 ;; Embed Fluxion JS at load time for standalone deployment
-(defvar *embedded-fluxion-js* (fluxion.client:client-js-string)
+(defparameter *embedded-fluxion-js* (fluxion.client:client-js-string)
   "Fluxion client JS embedded at build time.")
+
+(defparameter *console-assets*
+  (loop for file in '("brand/mark.svg" "web/static/console.js"
+                      "web/static/manrope-normal.woff2" "web/static/ibm-plex-mono.woff2")
+        collect (cons (file-namestring file)
+                      (alex:read-file-into-byte-vector (asdf:system-relative-pathname "cloak" file)))))
+
+(defun console-head ()
+  (format nil "<meta name='fluxion-stream' content='compact-v1'><link rel='icon' href='/static/mark.svg'><script src='/static/console.js'></script><style>~a</style>"
+          (load-css)))
 
 ;;; -------------------------------------------------------
 ;;; Page rendering
 ;;; -------------------------------------------------------
 
-(defun render-app-page (session)
-  "Render a full app page using the app-shell component."
-  (let ((shell (server:session-component session "app-shell")))
+(defun render-app-page (session page)
+  (sync-collections session)
+  (let ((content (server:session-component session (page-component-id page))))
     (render:render-page
-     :title (format nil "CLoak - ~a" (string-capitalize (shell-current-page shell)))
+     :title (format nil "CLoak / ~a" (string-capitalize (if (equal page "dashboard") "Overview" page)))
      :csrf-token (server:session-csrf-token session)
-     :head-html (format nil "<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\"><link href=\"https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap\" rel=\"stylesheet\"><style>~a</style>" (load-css))
-     :body-html (comp:render shell))))
-
-(defun setup-shell (session page-name)
-  "Configure the app-shell for the given page and return the session."
-  (let* ((shell (server:session-component session "app-shell"))
-         (comp-id (page-component-id page-name))
-         (content (server:session-component session comp-id)))
-    ;; Remove old child from composition tree
-    (when (shell-content shell)
-      (comp:remove-child shell (shell-content shell)))
-    (setf (shell-current-page shell) page-name)
-    (setf (shell-user-name shell) (or (server:session-user session) ""))
-    (setf (shell-content shell) content)
-    ;; Wire new child into composition tree
-    (when content
-      (comp:add-child shell content))
-    session))
+     :head-html (console-head)
+     :body-html (frame page (server:session-user session) (comp:render content)))))
 
 (defun page-component-id (page-name)
   "Map a page name to its session component ID."
   (cond
-    ((string= page-name "dashboard") "dashboard")
+    ((member page-name '("dashboard" "clients" "channels" "diagnostics" "events") :test #'equal) page-name)
     ((string= page-name "networks") "networks-page")
     ((string= page-name "users") "users-page")
     ((string= page-name "user-detail") "user-detail")
@@ -81,7 +73,7 @@
     (render:render-page
      :title "CLoak - Sign In"
      :csrf-token (server:session-csrf-token session)
-     :head-html (format nil "<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\"><link href=\"https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap\" rel=\"stylesheet\"><style>~a</style>" (load-css))
+     :head-html (console-head)
      :body-html (comp:render login))))
 
 (defun render-change-password-page (session)
@@ -90,7 +82,7 @@
     (render:render-page
      :title "CLoak - Change Password"
      :csrf-token (server:session-csrf-token session)
-     :head-html (format nil "<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\"><link href=\"https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap\" rel=\"stylesheet\"><style>~a</style>" (load-css))
+     :head-html (console-head)
      :body-html (comp:render form))))
 
 (defun must-change-password-p (session)
@@ -105,52 +97,6 @@
 ;;; Actions
 ;;; -------------------------------------------------------
 
-;;; --- App shell navigation ---
-
-(comp:defaction app-shell :navigate (c params)
-  (let* ((page (cdr (assoc :page params)))
-         (session (comp:component-session c)))
-    (when (and page session)
-      (let ((new-content (server:session-component session (page-component-id page))))
-        ;; Remove old child, wire new one
-        (when (shell-content c)
-          (comp:remove-child c (shell-content c)))
-        (setf (shell-current-page c) page)
-        (setf (shell-content c) new-content)
-        (when new-content
-          (comp:add-child c new-content)))))
-  nil)
-
-(comp:defaction app-shell :navigate-user (c params)
-  (let* ((username (cdr (assoc :username params)))
-         (session (comp:component-session c)))
-    (when (and username session)
-      (let ((detail (server:session-component session "user-detail")))
-        (when (shell-content c)
-          (comp:remove-child c (shell-content c)))
-        (setf (detail-target-user detail) username)
-        (setf (detail-message detail) nil)
-        (setf (shell-current-page c) "user-detail")
-        (setf (shell-content c) detail)
-        (comp:add-child c detail))))
-  nil)
-
-(comp:defaction app-shell :navigate-network (c params)
-  (let* ((username (cdr (assoc :username params)))
-         (netname (cdr (assoc :network params)))
-         (session (comp:component-session c)))
-    (when (and username netname session)
-      (let ((editor (server:session-component session "network-edit")))
-        (when (shell-content c)
-          (comp:remove-child c (shell-content c)))
-        (setf (netedit-target-user editor) username)
-        (setf (netedit-target-network editor) netname)
-        (setf (netedit-message editor) nil)
-        (setf (shell-current-page c) "network-edit")
-        (setf (shell-content c) editor)
-        (comp:add-child c editor))))
-  nil)
-
 ;;; --- Auth actions ---
 
 (comp:defaction login-form :login (c params)
@@ -160,7 +106,7 @@
          (cfg (when b (bouncer:bouncer-config b)))
          (user-cfg (when cfg
                      (config:find-user username cfg))))
-    (if (and user-cfg
+    (if (and user-cfg (config:user-admin-p user-cfg)
              (config:verify-password password
                                      (config:user-password-hash user-cfg)))
         ;; Auth success - authenticate session and redirect
@@ -170,7 +116,7 @@
           (list (events:make-redirect-event "/")))
         ;; Auth failure
         (progn
-          (setf (login-error-message c) "Invalid username or password.")
+          (setf (login-error-message c) "Check your administrator username and password.")
           nil))))
 
 (comp:defaction config-page :save (c)
@@ -339,7 +285,7 @@
   (let* ((username (cdr (assoc :username params)))
          (b (bouncer-instance))
          (cfg (when b (bouncer:bouncer-config b))))
-    (when (and cfg username)
+    (when (and cfg username (not (string-equal username (server:session-user (comp:component-session c)))))
       (setf (config:config-users cfg)
             (remove username (config:config-users cfg)
                    :key #'config:user-name :test #'string-equal))
@@ -358,8 +304,9 @@
       (when (and password (plusp (length password)))
         (setf (config:user-password-hash user-cfg)
               (config:hash-password password)))
-      (setf (config:user-admin-p user-cfg)
-            (string-equal admin-str "yes"))
+      (unless (string-equal username (server:session-user (comp:component-session c)))
+        (setf (config:user-admin-p user-cfg)
+              (string-equal admin-str "yes")))
       (save-bouncer-config)
       (setf (detail-message c) "User settings saved."))
     nil))
@@ -453,7 +400,9 @@
             (when bs (setf (config:network-buffer-size net-cfg) bs))))
         (setf (config:network-block-motd net-cfg) (string-equal motd-str "yes"))
         (save-bouncer-config)
-        (setf (netedit-message c) "Network saved.")))
+        (setf (netedit-target-user c) username
+              (netedit-target-network c) (config:network-name net-cfg)
+              (netedit-message c) "Network saved.")))
     nil))
 
 ;;; --- Channel management actions ---
@@ -574,27 +523,6 @@
       (setf (buffers-expanded c) nil)))
   nil)
 
-;;; --- Network state push ---
-
-(defun session-sse-active-p (session)
-  "Return T if SESSION has an active (non-closed) SSE event queue."
-  (let ((q (server:session-event-queue session)))
-    (and q (not (server:eq-closed-p q)))))
-
-(defun push-network-state-to-all-sessions (&optional skip-component)
-  "Push updated app-shell to all sessions with active SSE connections.
-SKIP-COMPONENT, if provided, is excluded (it is patched by the action response)."
-  (when *web-app*
-    (maphash (lambda (sid session)
-               (declare (ignore sid))
-               (when (session-sse-active-p session)
-                 (let ((shell (server:session-component session "app-shell")))
-                   (when (and shell (not (eq shell skip-component)))
-                     (handler-case
-                         (server:push-component-patch session shell :mode "replace")
-                       (error () nil))))))
-             (server:app-sessions *web-app*))))
-
 ;;; --- Network connect/disconnect actions ---
 
 (comp:defaction networks-page :connect (c params)
@@ -614,7 +542,7 @@ SKIP-COMPONENT, if provided, is excluded (it is patched by the action response).
                (if ok
                    (setf (upstream:upstream-reconnect-p upstream) t)
                    ;; Connection failed — push updated state (now :disconnected)
-                   (push-network-state-to-all-sessions))))
+                   (refresh-console))))
            :name (format nil "cloak-reconnect-~a" key))))))
   nil)
 
@@ -628,7 +556,7 @@ SKIP-COMPONENT, if provided, is excluded (it is patched by the action response).
                    (not (eq (upstream:upstream-state upstream) :disconnected)))
           (setf (upstream:upstream-reconnect-p upstream) nil)
           (upstream:upstream-disconnect upstream :quit t)))))
-  (push-network-state-to-all-sessions c)
+  (refresh-console)
   nil)
 
 ;;; -------------------------------------------------------
@@ -645,7 +573,7 @@ SKIP-COMPONENT, if provided, is excluded (it is patched by the action response).
         (declare (ignore app env params))
         (if (server:authenticated-p session)
             (list 303 '(:location "/") '("Redirecting"))
-            (list 200 '(:content-type "text/html")
+            (list 200 '(:content-type "text/html" :cache-control "no-store")
                   (list (render-login-page session))))))
 
     ;; Login action auth - need to hook into the session after action
@@ -653,6 +581,7 @@ SKIP-COMPONENT, if provided, is excluded (it is patched by the action response).
       (lambda (app session env &key params)
         (declare (ignore app env params))
         (server:logout session)
+        (server:push-event session (events:make-redirect-event "/login"))
         (list 303 '(:location "/login") nil)))
 
     ;; Change password page
@@ -660,116 +589,50 @@ SKIP-COMPONENT, if provided, is excluded (it is patched by the action response).
       (lambda (app session env &key params)
         (declare (ignore app env params))
         (or (server:require-auth session)
-            (list 200 '(:content-type "text/html")
+            (list 200 '(:content-type "text/html" :cache-control "no-store")
                   (list (render-change-password-page session)))))
       :guard (lambda (session)
                (server:require-auth session)))
 
-    ;; Dashboard (auth required)
-    (server:add-route router :get "/"
-      (lambda (app session env &key params)
-        (declare (ignore app env params))
-        (or (server:require-auth session)
-            (when (must-change-password-p session)
-              (list 303 '(:location "/change-password") '("Change password")))
-            (progn
-              (setup-shell session "dashboard")
-              (list 200 '(:content-type "text/html")
-                    (list (render-app-page session))))))
-      :guard (lambda (session)
-               (server:require-auth session)))
-
-    ;; Networks
-    (server:add-route router :get "/networks"
-      (lambda (app session env &key params)
-        (declare (ignore app env params))
-        (or (server:require-auth session)
-            (progn
-              (setup-shell session "networks")
-              (list 200 '(:content-type "text/html")
-                    (list (render-app-page session))))))
-      :guard (lambda (session)
-               (server:require-auth session)))
-
-    ;; Users
-    (server:add-route router :get "/users"
-      (lambda (app session env &key params)
-        (declare (ignore app env params))
-        (or (server:require-auth session)
-            (progn
-              (setup-shell session "users")
-              (list 200 '(:content-type "text/html")
-                    (list (render-app-page session))))))
-      :guard (lambda (session)
-               (server:require-auth session)))
+    (dolist (section *sections*)
+      (dolist (item (rest section))
+        (let ((page (first item)))
+          (server:add-route router :get (third item)
+            (lambda (app session env &key params)
+              (declare (ignore app env params))
+              (or (console-guard session)
+                  (list 200 '(:content-type "text/html" :cache-control "no-store")
+                        (list (render-app-page session page)))))))))
 
     ;; User detail
     (server:add-route router :get "/users/:name"
       (lambda (app session env &key params)
         (declare (ignore app env))
-        (or (server:require-auth session)
+        (or (console-guard session)
             (let ((username (cdr (assoc :name params))))
-              (setup-shell session "user-detail")
               (let ((detail (server:session-component session "user-detail")))
                 (setf (detail-target-user detail) username)
                 (setf (detail-message detail) nil))
-              (list 200 '(:content-type "text/html")
-                    (list (render-app-page session))))))
+              (list 200 '(:content-type "text/html" :cache-control "no-store")
+                    (list (render-app-page session "user-detail"))))))
       :guard (lambda (session)
-               (server:require-auth session)))
+               (console-guard session)))
 
     ;; Network edit
     (server:add-route router :get "/users/:user/networks/:net"
       (lambda (app session env &key params)
         (declare (ignore app env))
-        (or (server:require-auth session)
+        (or (console-guard session)
             (let ((username (cdr (assoc :user params)))
                   (netname (cdr (assoc :net params))))
-              (setup-shell session "network-edit")
               (let ((editor (server:session-component session "network-edit")))
                 (setf (netedit-target-user editor) username)
                 (setf (netedit-target-network editor) netname)
                 (setf (netedit-message editor) nil))
-              (list 200 '(:content-type "text/html")
-                    (list (render-app-page session))))))
+              (list 200 '(:content-type "text/html" :cache-control "no-store")
+                    (list (render-app-page session "network-edit"))))))
       :guard (lambda (session)
-               (server:require-auth session)))
-
-    ;; Modules
-    (server:add-route router :get "/modules"
-      (lambda (app session env &key params)
-        (declare (ignore app env params))
-        (or (server:require-auth session)
-            (progn
-              (setup-shell session "modules")
-              (list 200 '(:content-type "text/html")
-                    (list (render-app-page session))))))
-      :guard (lambda (session)
-               (server:require-auth session)))
-
-    ;; Buffers
-    (server:add-route router :get "/buffers"
-      (lambda (app session env &key params)
-        (declare (ignore app env params))
-        (or (server:require-auth session)
-            (progn
-              (setup-shell session "buffers")
-              (list 200 '(:content-type "text/html")
-                    (list (render-app-page session))))))
-      :guard (lambda (session)
-               (server:require-auth session)))
-
-    ;; Config
-    (server:add-route router :get "/config"
-      (lambda (app session env &key params)
-        (declare (ignore app env params))
-        (or (server:require-auth session)
-            (progn
-              (setup-shell session "config")
-              (list 200 '(:content-type "text/html")
-                    (list (render-app-page session))))))
-      :guard (lambda (session)
-               (server:require-auth session)))
+               (console-guard session)))
 
     router))
 
@@ -786,12 +649,19 @@ SERVER is the Clack backend: :woo (default) or :hunchentoot."
   (format t "[CLoak] Starting Fluxion web admin on http://~a:~d (~a)~%"
           host port server)
 
-  ;; Write embedded fluxion.js to a temp static directory
-  (let* ((static-dir (uiop:ensure-directory-pathname
-                      (merge-pathnames "cloak/static/"
-                                       (uiop:temporary-directory))))
+  ;; Keep the generated client assets private to this service account.
+  (let* ((base (uiop:getenv "XDG_DATA_HOME"))
+         (static-dir (merge-pathnames "cloak/static/"
+                       (if (and base (plusp (length base)))
+                           (uiop:ensure-directory-pathname base)
+                           (merge-pathnames ".local/share/" (user-homedir-pathname)))))
          (js-path (merge-pathnames "fluxion.js" static-dir)))
     (ensure-directories-exist js-path)
+    (dolist (asset *console-assets*)
+      (with-open-file (out (merge-pathnames (car asset) static-dir)
+                           :direction :output :element-type '(unsigned-byte 8)
+                           :if-exists :supersede)
+        (write-sequence (cdr asset) out)))
     (with-open-file (out js-path :direction :output
                                  :if-exists :supersede
                                  :if-does-not-exist :create)
@@ -801,19 +671,26 @@ SERVER is the Clack backend: :woo (default) or :hunchentoot."
     (setf *web-app* (server:make-fluxion-app
                      :port port
                      :static-dir static-dir
+                     :reactive-scope :session
+                     :session-cookie-name "cloak-console"
+                     :request-log nil
                      :server server))
+    (server:add-middleware *web-app*
+      (lambda (handler)
+        (let ((limited (funcall (server:make-rate-limiter :burst 10 :requests-per-second 1)
+                                handler)))
+          (lambda (env)
+            (funcall (if (equal (getf env :path-info) "/action/login-form/login")
+                         limited handler) env)))))
 
     ;; Register per-session component factories
     (server:register-component-factory *web-app* "login-form"
       (lambda () (make-instance 'login-form)))
     (server:register-component-factory *web-app* "change-password"
       (lambda () (make-instance 'change-password-form)))
-    (server:register-component-factory *web-app* "app-shell"
-      (lambda () (make-instance 'app-shell)))
-    (server:register-component-factory *web-app* "dashboard"
-      (lambda () (make-instance 'dashboard)))
+    (register-monitor *web-app*)
     (server:register-component-factory *web-app* "networks-page"
-      (lambda () (make-instance 'networks-page)))
+      (lambda () (make-instance 'networks-page)) :recover #'recover-console-p)
     (server:register-component-factory *web-app* "users-page"
       (lambda () (make-instance 'users-page)))
     (server:register-component-factory *web-app* "user-detail"
@@ -832,82 +709,17 @@ SERVER is the Clack backend: :woo (default) or :hunchentoot."
       (server:start *web-app*
         (server:router-handler router)
         :port port
+        :debug nil
         :server server))
 
-    ;; Install state-change hooks so upstream transitions push UI updates
-    (install-upstream-state-hooks)
-
-    ;; Start periodic dashboard refresh (uptime, stats)
-    (start-dashboard-timer :interval 30)
-
-    (format t "[CLoak] Fluxion web admin running~%")
+    (start-monitor)
     *web-app*))
-
-;;; find-session-for-component removed - use (comp:component-session c) instead.
-
-(defun install-upstream-state-hooks ()
-  "Install on-state-change callbacks on all bouncer upstreams so that
-UI updates are pushed automatically when connection state changes.
-Chains with any existing callback (e.g. module disconnect hooks)."
-  (let ((b (bouncer-instance)))
-    (when b
-      (maphash (lambda (key upstream)
-                 (declare (ignore key))
-                 (let ((prev (upstream:upstream-on-state-change upstream)))
-                   (setf (upstream:upstream-on-state-change upstream)
-                         (lambda (us new-state)
-                           ;; Run previous callback (module hooks) first
-                           (when prev
-                             (handler-case (funcall prev us new-state)
-                               (error (e)
-                                 (format t "[CLoak] State hook error: ~a~%" e))))
-                           ;; Then push UI updates
-                           (push-network-state-to-all-sessions)))))
-               (bouncer:bouncer-upstreams b))
-      (format t "[CLoak] Installed state-change hooks on ~d upstreams~%"
-              (hash-table-count (bouncer:bouncer-upstreams b)))
-      (force-output))))
-
-;;; --- Dashboard refresh timer ---
-
-(defvar *dashboard-timer* nil "Thread that periodically refreshes dashboard.")
-
-(defun start-dashboard-timer (&key (interval 30))
-  "Start a background thread that refreshes dashboard components every INTERVAL seconds.
-Only pushes to sessions with an active SSE connection."
-  (when *dashboard-timer*
-    (bt:destroy-thread *dashboard-timer*)
-    (setf *dashboard-timer* nil))
-  (setf *dashboard-timer*
-        (bt:make-thread
-         (lambda ()
-           (loop
-             (sleep interval)
-             (handler-case
-                 (when *web-app*
-                   (maphash (lambda (sid session)
-                              (declare (ignore sid))
-                              (when (session-sse-active-p session)
-                                (let ((shell (server:session-component session "app-shell")))
-                                  (when shell
-                                    (handler-case
-                                        (server:push-component-patch session shell :mode "replace")
-                                      (error () nil))))))
-                            (server:app-sessions *web-app*)))
-               (error () nil))))
-         :name "cloak-dashboard-timer")))
-
-(defun stop-dashboard-timer ()
-  "Stop the dashboard refresh timer."
-  (when (and *dashboard-timer* (bt:thread-alive-p *dashboard-timer*))
-    (bt:destroy-thread *dashboard-timer*)
-    (setf *dashboard-timer* nil)))
 
 (defun stop-web-admin ()
   "Stop the CLoak web admin interface."
   (when *web-app*
     (format t "[CLoak] Stopping web admin~%")
-    (stop-dashboard-timer)
+    (stop-monitor)
     (handler-case
         (server:stop *web-app*)
       (error (e)

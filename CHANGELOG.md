@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 - Operations console
+
+- Introduce the CLoak mark, local typefaces, responsive navigation and light and dark themes.
+- Replace dashboard-wide refreshes with Fluxion session streams, keyed collections,
+  component morphs and authorised recovery snapshots.
+- Add client, channel, event and diagnostic views with listener progress and setup counters.
+- Restrict console access to administrators, omit saved credentials from previews,
+  isolate submitted form fields and validate configuration values before applying them.
+- Keep Hunchentoot as the standalone transport. Rebuild with Fluxion `a615ea9`
+  and verify that at least one account has `:admin-p t` before upgrading.
+
 ## 0.5.0 - 2026-07-18
 
 ### Added

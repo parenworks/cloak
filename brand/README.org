@@ -1,0 +1,21 @@
+#+title: CLoak identity
+
+[[file:github.png]]
+
+Two open paths form the C. The copper point represents the connection
+that remains when a client leaves. Keep at least one point's diameter
+of empty space around the mark.
+
+| Application icon and favicon | [[file:icon.png][Icon]] and [[file:mark.svg][master SVG]] |
+| Wordmark                     | [[file:cloak.svg][Light surfaces]] and [[file:cloak-dark.svg][dark surfaces]] |
+| Repository and link previews | [[file:github.png][README badge]] and [[file:social.png][social card]] |
+
+The main colours are ocean =#09131d=, ice =#79d7f2= and copper =#f2a66d=.
+Manrope and IBM Plex Mono are bundled under their OFL licences in
+=web/static/=. The wordmarks contain paths, not font references.
+
+After editing the master, install =rsvg-convert= and run from the repository root:
+
+#+begin_src sh
+uv run --no-project --with fonttools --with brotli python brand/render.py
+#+end_src

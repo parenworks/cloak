@@ -16,8 +16,8 @@
    (realname :initarg :realname :accessor upstream-realname
              :initform "CLoak User")
    ;; IRC state tracking
-   (channels :initform (make-hash-table :test 'equal) :accessor upstream-channels)
-   (channel-nicks :initform (make-hash-table :test 'equal) :accessor upstream-channel-nicks
+   (channels :initform (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t) :accessor upstream-channels)
+   (channel-nicks :initform (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t) :accessor upstream-channel-nicks
                   :documentation "Hash table mapping channel names to hash tables of nicks.")
    (cap-enabled :initform nil :accessor upstream-cap-enabled)
    (cap-state :initform nil :accessor upstream-cap-state

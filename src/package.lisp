@@ -144,6 +144,10 @@
    #:upstream-on-state-change
    #:calculate-backoff))
 
+(defpackage #:cloak.operations
+  (:use #:cl)
+  (:export #:record-event #:recent-events #:last-saved))
+
 (defpackage #:cloak.downstream
   (:use #:cl #:cloak.protocol)
   (:local-nicknames (#:bt #:bordeaux-threads))
@@ -160,6 +164,8 @@
    #:client-complete-registration
    #:client-network
    #:client-last-playback
+   #:client-attached-at
+   #:listener-snapshot
    #:client-caps
    #:client-cap-negotiating-p
    #:client-user-received-p

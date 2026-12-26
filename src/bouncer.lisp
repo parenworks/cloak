@@ -7,7 +7,7 @@
 
 (defclass bouncer ()
   ((config :initarg :config :accessor bouncer-config)
-   (upstreams :initform (make-hash-table :test 'equal) :accessor bouncer-upstreams
+   (upstreams :initform (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t) :accessor bouncer-upstreams
               :documentation "Hash: \"user/network\" -> upstream-connection")
    (clients :initform nil :accessor bouncer-clients
             :documentation "List of connected downstream-client instances")
@@ -58,7 +58,8 @@ Connections are made in a background thread so startup isn't blocked."
              ;; Fire disconnect hooks when upstream drops
              (setf (upstream-on-state-change upstream)
                    (lambda (us new-state)
-                     (when (eq new-state :disconnected)
+                     (when (and (eq new-state :disconnected) (bouncer-running-p bouncer))
+                       (cloak.operations:record-event :network "Network disconnected" key)
                        (cloak.modules:run-upstream-disconnect-hooks bouncer us))))
              (setf (gethash key (bouncer-upstreams bouncer)) upstream)
              (upstream-connect upstream))))))
@@ -119,6 +120,7 @@ Buffer it and relay to any attached clients."
     ;; Fire module hooks for connection/channel events
     (cond
       ((string= command "001")
+       (cloak.operations:record-event :network "Network connected" network-name)
        (cloak.modules:run-upstream-connect-hooks bouncer upstream))
       ((and (string= command "JOIN")
             (string-equal (cloak.protocol:source-nick
@@ -193,6 +195,7 @@ Buffer it and relay to any attached clients."
     (setf (client-network client) network-name)
     (setf (client-user client) user-name)
     (push client (bouncer-clients bouncer)))
+  (cloak.operations:record-event :client "Client attached" network-name)
   ;; Set up client message handler
   (setf (client-message-handler client)
         (lambda (client line msg)
@@ -316,6 +319,7 @@ Run on a dedicated thread so it does not block the client read loop."
 
 (defun detach-client (bouncer client)
   "Detach CLIENT from BOUNCER."
+  (cloak.operations:record-event :client "Client detached" (client-network client))
   ;; Fire module hooks before removing
   (cloak.modules:run-client-detach-hooks bouncer client)
   (let ((network (client-network client)))
@@ -622,6 +626,7 @@ Throttled to avoid overwhelming single-threaded clients (e.g. Emacs)."
            (when capped (sleep 0.05)))))
      (bouncer-buffers bouncer))
     (when (plusp total)
+      (cloak.operations:record-event :playback "Messages replayed" total)
       (cloak-log "[CLoak] Played back ~d messages for ~a~%" total user-name))
     ;; Update playback timestamp
     (setf (client-last-playback client) (get-universal-time))))

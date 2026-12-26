@@ -10,6 +10,12 @@
   "Return the active bouncer instance."
   bouncer:*bouncer*)
 
+(comp:defcomponent heartbeat
+  :id "heartbeat"
+  :render
+  (spinneret:with-html-string
+    (:span :hidden t :id (comp:component-id self) (princ-to-string (get-internal-real-time)))))
+
 (defun format-uptime (start-time)
   "Format uptime from START-TIME (universal time) to human string."
   (let* ((elapsed (- (get-universal-time) start-time))
@@ -60,12 +66,14 @@
   :render
   (spinneret:with-html-string
     (:div :id (comp:component-id self) :class "login-page"
+      (:raw (login-intro))
       (:div :class "login-box"
-        (:h1 "CLoak")
-        (:p :class "tagline" "IRC Bouncer Admin")
+        (:div :class "kicker" "IRC operations")
+        (:h2 "Sign in")
+        (:p :class "tagline" "Use your CLoak administrator account.")
         (when (login-error-message self)
-          (:div :class "login-error" (login-error-message self)))
-        (:form :data-on-submit "/action/login-form/login"
+          (:div :role "alert" :class "login-error" (login-error-message self)))
+        (:form :method "post" :data-form-only "true" :data-on-submit "/action/login-form/login"
           (:div :class "form-group"
             (:label :class "form-label" :for "username" "Username")
             (:input :class "form-input" :type "text" :name "username"
@@ -81,182 +89,7 @@
                    "Sign In"))))))
 
 ;;; -------------------------------------------------------
-;;; Sidebar Component
-;;; -------------------------------------------------------
-
-(comp:defcomponent app-shell
-  :id "app-shell"
-  :slots ((current-page :initform "dashboard" :accessor shell-current-page)
-          (user-name :initform "" :accessor shell-user-name)
-          (content :initform nil :accessor shell-content))
-  :render
-  (let ((page (shell-current-page self)))
-    (spinneret:with-html-string
-      (:div :id (comp:component-id self) :class "app-shell"
-        (:nav :class "sidebar"
-          (:div :class "sidebar-brand"
-            (:h1 "CLoak")
-            (:div :class "version"
-              (format nil "v~a" cloak:*version*)))
-          (:div :class "sidebar-nav"
-            (:div :class "nav-section" "Monitor")
-            (:a :class (if (string= page "dashboard") "nav-item active" "nav-item")
-                :data-on-click "/action/app-shell/navigate"
-                :data-param-page "dashboard"
-              (:span :class "icon" (:raw "&#9632;"))
-              "Dashboard")
-            (:a :class (if (string= page "networks") "nav-item active" "nav-item")
-                :data-on-click "/action/app-shell/navigate"
-                :data-param-page "networks"
-              (:span :class "icon" (:raw "&#9741;"))
-              "Networks")
-            (:a :class (if (string= page "buffers") "nav-item active" "nav-item")
-                :data-on-click "/action/app-shell/navigate"
-                :data-param-page "buffers"
-              (:span :class "icon" (:raw "&#9776;"))
-              "Buffers")
-            (:div :class "nav-section" "Manage")
-            (:a :class (if (string= page "modules") "nav-item active" "nav-item")
-                :data-on-click "/action/app-shell/navigate"
-                :data-param-page "modules"
-              (:span :class "icon" (:raw "&#9830;"))
-              "Modules")
-            (:a :class (if (string= page "users") "nav-item active" "nav-item")
-                :data-on-click "/action/app-shell/navigate"
-                :data-param-page "users"
-              (:span :class "icon" (:raw "&#9679;"))
-              "Users")
-            (:a :class (if (string= page "config") "nav-item active" "nav-item")
-                :data-on-click "/action/app-shell/navigate"
-                :data-param-page "config"
-              (:span :class "icon" (:raw "&#9881;"))
-              "Config"))
-          (:div :class "sidebar-footer"
-            (:div :class "user-name" (shell-user-name self))
-            (:a :href "/logout" :class "nav-item" :style "padding: 0.3rem 0; margin-top: 0.25rem;"
-              "Sign out")))
-        (:main :class "main-content"
-          (when (shell-content self)
-            (:raw (comp:render (shell-content self)))))))))
-
-;;; -------------------------------------------------------
-;;; Dashboard Component
-;;; -------------------------------------------------------
-
-(comp:defcomponent dashboard
-  :id "dashboard"
-  :render
-  (let* ((b (bouncer-instance))
-         (upstreams (when b (bouncer:bouncer-upstreams b)))
-         (clients (when b (bouncer:bouncer-clients b)))
-         (total-nets 0)
-         (connected-nets 0)
-         (total-channels 0)
-         (total-buffers 0))
-    ;; Count stats
-    (when upstreams
-      (maphash (lambda (key upstream)
-                 (declare (ignore key))
-                 (incf total-nets)
-                 (when (upstream:upstream-connected-p upstream)
-                   (incf connected-nets)
-                   (incf total-channels
-                         (hash-table-count (upstream:upstream-channels upstream)))))
-               upstreams))
-    (when b
-      (setf total-buffers (hash-table-count (bouncer:bouncer-buffers b))))
-    (spinneret:with-html-string
-      (:div :id (comp:component-id self)
-        ;; Stats grid
-        (:div :class "stats-grid"
-          ;; Uptime
-          (:div :class "stat-card"
-            (:div :class "stat-label" "Uptime")
-            (:div :class "stat-value green"
-              (if b
-                  (format-uptime (bouncer:bouncer-start-time b))
-                  "Offline")))
-          ;; Networks
-          (:div :class "stat-card"
-            (:div :class "stat-label" "Networks")
-            (:div :class "stat-value blue"
-              (format nil "~d" connected-nets))
-            (:div :class "stat-detail"
-              (format nil "~d/~d connected" connected-nets total-nets)))
-          ;; Clients
-          (:div :class "stat-card"
-            (:div :class "stat-label" "Clients")
-            (:div :class "stat-value amber"
-              (format nil "~d" (length clients))))
-          ;; Channels
-          (:div :class "stat-card"
-            (:div :class "stat-label" "Channels")
-            (:div :class "stat-value"
-              (format nil "~d" total-channels)))
-          ;; Buffers
-          (:div :class "stat-card"
-            (:div :class "stat-label" "Buffers")
-            (:div :class "stat-value"
-              (format nil "~d" total-buffers))))
-
-        ;; Networks table
-        (:div :class "card mt-2"
-          (:div :class "card-header"
-            (:span :class "card-title" "Networks"))
-          (if (and upstreams (plusp (hash-table-count upstreams)))
-              (:table :class "data-table"
-                (:thead
-                  (:tr
-                    (:th "Status")
-                    (:th "Network")
-                    (:th "Server")
-                    (:th "Nick")
-                    (:th "Channels")))
-                (:tbody
-                  (maphash
-                   (lambda (key upstream)
-                     (declare (ignore key))
-                     (let ((status (network-status upstream)))
-                       (:tr
-                         (:td (:span :class (badge-class status) (status-label status)))
-                         (:td :class "mono" (upstream:upstream-network-name upstream))
-                         (:td :class "mono"
-                           (format nil "~a:~d"
-                                   (config:network-server (upstream:upstream-config upstream))
-                                   (config:network-port (upstream:upstream-config upstream))))
-                         (:td :class "mono" (upstream:upstream-nick upstream))
-                         (:td (format nil "~d"
-                                      (hash-table-count
-                                       (upstream:upstream-channels upstream)))))))
-                   upstreams)))
-              (:p :style "color: var(--text-muted); padding: 1rem 0;"
-                "No networks configured.")))
-
-        ;; Connected clients
-        (:div :class "card mt-2"
-          (:div :class "card-header"
-            (:span :class "card-title" "Connected Clients"))
-          (if (and clients (plusp (length clients)))
-              (:table :class "data-table"
-                (:thead
-                  (:tr
-                    (:th "Nick")
-                    (:th "Network")
-                    (:th "Authenticated")))
-                (:tbody
-                  (dolist (client clients)
-                    (:tr
-                      (:td :class "mono" (or (downstream:client-nick client) "-"))
-                      (:td :class "mono" (or (downstream:client-network client) "-"))
-                      (:td (if (downstream:client-authenticated-p client)
-                               (:span :class "badge badge-green" "Yes")
-                               (:span :class "badge badge-red" "No")))))))
-              (:p :style "color: var(--text-muted); padding: 1rem 0;"
-                "No clients connected.")))))))
-
-;;; -------------------------------------------------------
-;;; Networks Component
-;;; -------------------------------------------------------
+;;; --- Networks ---
 
 (comp:defcomponent networks-page
   :id "networks-page"
@@ -294,10 +127,11 @@
                                         (config:network-port net)
                                         (if (config:network-tls net) " (TLS)" "")))))
                           (:div :class "network-actions"
+                            (:span :class (badge-class status) (status-label status))
                             (ecase status
                               (:connected
                                (:button :class "btn btn-sm btn-danger"
-                                        :data-on-click "/action/networks-page/disconnect"
+                                        :data-confirm "Disconnect this IRC network?" :data-on-click "/action/networks-page/disconnect"
                                         :data-param-key key
                                         :data-disable-during-request t
                                         "Disconnect"))
@@ -309,9 +143,10 @@
                                         :data-on-click "/action/networks-page/connect"
                                         :data-param-key key
                                         :data-disable-during-request t
-                                        "Connect")))))))))
+                                        "Connect"))))
+                          (:raw (network-details upstream net key)))))
                     (:p :style "color: var(--text-muted);"
-                      "No networks configured."))))))))
+                      "No networks configured."))))))))))
 
 ;;; -------------------------------------------------------
 ;;; Users Component
@@ -326,10 +161,10 @@
     (spinneret:with-html-string
       (:div :id (comp:component-id self)
         (:div :class "page-header"
-          (:h2 "Users")
+          (:h2 "Accounts")
           (:p :class "subtitle" "Manage bouncer users"))
         (when (users-message self)
-          (:div :class "alert" (users-message self)))
+          (:div :role "status" :class "alert" (users-message self)))
         ;; User list
         (:div :class "card"
           (:table :class "data-table"
@@ -343,21 +178,19 @@
               (when cfg
                 (dolist (user (config:config-users cfg))
                   (:tr
-                    (:td (:a :class "mono link"
-                             :data-on-click "/action/app-shell/navigate-user"
-                             :data-param-username (config:user-name user)
+                    (:td (:a :class "mono link" :href (account-url (config:user-name user))
                            (config:user-name user)))
                     (:td (if (config:user-admin-p user)
                              (:span :class "badge badge-amber" "Admin")
                              (:span :class "badge badge-green" "User")))
                     (:td (format nil "~d" (length (config:user-networks user))))
                     (:td :class "flex gap-1"
-                      (:button :class "btn btn-sm"
-                               :data-on-click "/action/app-shell/navigate-user"
-                               :data-param-username (config:user-name user)
+                      (:a :class "btn btn-sm" :href (account-url (config:user-name user))
                                "Edit")
                       (:button :class "btn btn-sm btn-danger"
-                               :data-on-click "/action/users-page/delete-user"
+                               :disabled (when (string-equal (config:user-name user)
+                                                            (server:session-user (comp:component-session self))) "disabled")
+                               :data-confirm "Delete this account and its network configuration?" :data-on-click "/action/users-page/delete-user"
                                :data-param-username (config:user-name user)
                                :data-disable-during-request t
                                "Delete"))))))))
@@ -365,19 +198,19 @@
         (:div :class "card mt-2"
           (:div :class "card-header"
             (:span :class "card-title" "Add User"))
-          (:form :class "form-inline" :data-on-submit "/action/users-page/add-user"
+          (:form :class "form-inline" :method "post" :data-form-only "true" :data-on-submit "/action/users-page/add-user"
             (:div :class "form-row"
               (:div :class "form-group"
-                (:label :class "form-label" "Username")
-                (:input :class "form-input" :type "text" :name "username"
+                (:label :class "form-label" :for "field-username" "Username")
+                (:input :class "form-input" :type "text" :id "field-username" :name "username"
                         :placeholder "newuser" :required t))
               (:div :class "form-group"
-                (:label :class "form-label" "Password")
-                (:input :class "form-input" :type "password" :name "password"
+                (:label :class "form-label" :for "field-password" "Password")
+                (:input :class "form-input" :type "password" :id "field-password" :name "password"
                         :placeholder "password" :required t :minlength "6"))
               (:div :class "form-group"
-                (:label :class "form-label" "Admin?")
-                (:select :class "form-input" :name "admin"
+                (:label :class "form-label" :for "field-admin" "Admin?")
+                (:select :class "form-input" :id "field-admin" :name "admin"
                   (:option :value "no" "No")
                   (:option :value "yes" "Yes")))
               (:div :class "form-group" :style "align-self: flex-end;"
@@ -401,15 +234,13 @@
       (:div :id (comp:component-id self)
         (:div :class "page-header"
           (:div :class "flex" :style "align-items: center; gap: 1rem;"
-            (:button :class "btn btn-sm"
-                     :data-on-click "/action/app-shell/navigate"
-                     :data-param-page "users"
+            (:a :class "btn btn-sm" :href "/users"
                      "Back")
             (:div
               (:h2 (or username "User"))
               (:p :class "subtitle" "User settings and networks"))))
         (when (detail-message self)
-          (:div :class "alert" (detail-message self)))
+          (:div :role "status" :class "alert" (detail-message self)))
         (if (null user-cfg)
             (:div :class "card"
               (:p :style "padding: 2rem; text-align: center; color: var(--surface2);"
@@ -419,16 +250,17 @@
               (:div :class "card"
                 (:div :class "card-header"
                   (:span :class "card-title" "User Settings"))
-                (:form :class "form-inline" :data-on-submit "/action/user-detail/save-user"
+                (:form :class "form-inline" :method "post" :data-form-only "true" :data-on-submit "/action/user-detail/save-user"
                   (:input :type "hidden" :name "username" :value username)
                   (:div :class "form-row"
                     (:div :class "form-group"
-                      (:label :class "form-label" "New Password (leave blank to keep)")
-                      (:input :class "form-input" :type "password" :name "password"
+                      (:label :class "form-label" :for "field-password" "New Password (leave blank to keep)")
+                      (:input :class "form-input" :type "password" :id "field-password" :name "password"
                               :placeholder "unchanged"))
                     (:div :class "form-group"
-                      (:label :class "form-label" "Admin?")
-                      (:select :class "form-input" :name "admin"
+                      (:label :class "form-label" :for "field-admin" "Admin?")
+                      (:select :class "form-input" :id "field-admin" :name "admin"
+                        :disabled (when (string-equal username (server:session-user (comp:component-session self))) "disabled")
                         (:option :value "no"
                           :selected (unless (config:user-admin-p user-cfg) "selected")
                           "No")
@@ -455,10 +287,7 @@
                       (:tbody
                         (dolist (net (config:user-networks user-cfg))
                           (:tr
-                            (:td (:a :class "mono link"
-                                     :data-on-click "/action/app-shell/navigate-network"
-                                     :data-param-username username
-                                     :data-param-network (config:network-name net)
+                            (:td (:a :class "mono link" :href (account-url username (config:network-name net))
                                    (config:network-name net)))
                             (:td :class "mono"
                               (format nil "~a:~d" (config:network-server net)
@@ -469,13 +298,10 @@
                                      (:span :class "badge badge-red" "No")))
                             (:td (format nil "~d" (length (config:network-autojoin net))))
                             (:td :class "flex gap-1"
-                              (:button :class "btn btn-sm"
-                                       :data-on-click "/action/app-shell/navigate-network"
-                                       :data-param-username username
-                                       :data-param-network (config:network-name net)
+                              (:a :class "btn btn-sm" :href (account-url username (config:network-name net))
                                        "Edit")
                               (:button :class "btn btn-sm btn-danger"
-                                       :data-on-click "/action/user-detail/delete-network"
+                                       :data-confirm "Delete this network configuration?" :data-on-click "/action/user-detail/delete-network"
                                        :data-param-username username
                                        :data-param-network (config:network-name net)
                                        "Delete"))))))
@@ -486,24 +312,24 @@
               (:div :class "card mt-2"
                 (:div :class "card-header"
                   (:span :class "card-title" "Add Network"))
-                (:form :class "form-inline" :data-on-submit "/action/user-detail/add-network"
+                (:form :class "form-inline" :method "post" :data-form-only "true" :data-on-submit "/action/user-detail/add-network"
                   (:input :type "hidden" :name "username" :value username)
                   (:div :class "form-row"
                     (:div :class "form-group"
-                      (:label :class "form-label" "Name")
-                      (:input :class "form-input" :type "text" :name "name"
+                      (:label :class "form-label" :for "field-name" "Name")
+                      (:input :class "form-input" :type "text" :id "field-name" :name "name"
                               :placeholder "libera" :required t))
                     (:div :class "form-group"
-                      (:label :class "form-label" "Server")
-                      (:input :class "form-input" :type "text" :name "server"
+                      (:label :class "form-label" :for "field-server" "Server")
+                      (:input :class "form-input" :type "text" :id "field-server" :name "server"
                               :placeholder "irc.libera.chat" :required t))
                     (:div :class "form-group"
-                      (:label :class "form-label" "Port")
-                      (:input :class "form-input" :type "number" :name "port"
+                      (:label :class "form-label" :for "field-port" "Port")
+                      (:input :class "form-input" :type "number" :id "field-port" :name "port" :min 1 :max 65535 :required t
                               :value "6697"))
                     (:div :class "form-group"
-                      (:label :class "form-label" "Nick")
-                      (:input :class "form-input" :type "text" :name "nick"
+                      (:label :class "form-label" :for "field-nick" "Nick")
+                      (:input :class "form-input" :type "text" :id "field-nick" :name "nick"
                               :placeholder "mynick" :required t))
                     (:div :class "form-group" :style "align-self: flex-end;"
                       (:button :type "submit" :class "btn btn-primary" "Add Network")))))))))))
@@ -528,15 +354,13 @@
       (:div :id (comp:component-id self)
         (:div :class "page-header"
           (:div :class "flex" :style "align-items: center; gap: 1rem;"
-            (:button :class "btn btn-sm"
-                     :data-on-click "/action/app-shell/navigate-user"
-                     :data-param-username username
+            (:a :class "btn btn-sm" :href (account-url username)
                      "Back")
             (:div
               (:h2 (format nil "~a / ~a" (or username "") (or netname "")))
               (:p :class "subtitle" "Network configuration"))))
         (when (netedit-message self)
-          (:div :class "alert" (netedit-message self)))
+          (:div :role "status" :class "alert" (netedit-message self)))
         (if (null net-cfg)
             (:div :class "card"
               (:p :style "padding: 2rem; text-align: center; color: var(--surface2);"
@@ -544,25 +368,25 @@
             (:div :class "card"
               (:div :class "card-header"
                 (:span :class "card-title" "Connection"))
-              (:form :data-on-submit "/action/network-edit/save-network"
+              (:form :method "post" :data-form-only "true" :data-on-submit "/action/network-edit/save-network"
                 (:input :type "hidden" :name "username" :value username)
                 (:input :type "hidden" :name "orig-name" :value netname)
                 (:div :class "form-grid"
                   (:div :class "form-group"
-                    (:label :class "form-label" "Network Name")
-                    (:input :class "form-input" :type "text" :name "name"
+                    (:label :class "form-label" :for "field-name" "Network Name")
+                    (:input :class "form-input" :type "text" :id "field-name" :name "name"
                             :value (config:network-name net-cfg) :required t))
                   (:div :class "form-group"
-                    (:label :class "form-label" "Server")
-                    (:input :class "form-input" :type "text" :name "server"
+                    (:label :class "form-label" :for "field-server" "Server")
+                    (:input :class "form-input" :type "text" :id "field-server" :name "server"
                             :value (config:network-server net-cfg) :required t))
                   (:div :class "form-group"
-                    (:label :class "form-label" "Port")
-                    (:input :class "form-input" :type "number" :name "port"
+                    (:label :class "form-label" :for "field-port" "Port")
+                    (:input :class "form-input" :type "number" :id "field-port" :name "port" :min 1 :max 65535 :required t
                             :value (format nil "~d" (config:network-port net-cfg))))
                   (:div :class "form-group"
-                    (:label :class "form-label" "TLS")
-                    (:select :class "form-input" :name "tls"
+                    (:label :class "form-label" :for "field-tls" "TLS")
+                    (:select :class "form-input" :id "field-tls" :name "tls"
                       (:option :value "yes"
                         :selected (when (config:network-tls net-cfg) "selected")
                         "Yes")
@@ -570,44 +394,44 @@
                         :selected (unless (config:network-tls net-cfg) "selected")
                         "No")))
                   (:div :class "form-group"
-                    (:label :class "form-label" "Nick")
-                    (:input :class "form-input" :type "text" :name "nick"
+                    (:label :class "form-label" :for "field-nick" "Nick")
+                    (:input :class "form-input" :type "text" :id "field-nick" :name "nick"
                             :value (or (config:network-nick net-cfg) "")))
                   (:div :class "form-group"
-                    (:label :class "form-label" "Alt Nick")
-                    (:input :class "form-input" :type "text" :name "alt-nick"
+                    (:label :class "form-label" :for "field-alt-nick" "Alt Nick")
+                    (:input :class "form-input" :type "text" :id "field-alt-nick" :name "alt-nick"
                             :value (or (config:network-alt-nick net-cfg) "")
                             :placeholder "optional"))
                   (:div :class "form-group"
-                    (:label :class "form-label" "Username (ident)")
-                    (:input :class "form-input" :type "text" :name "ident"
+                    (:label :class "form-label" :for "field-ident" "Username (ident)")
+                    (:input :class "form-input" :type "text" :id "field-ident" :name "ident"
                             :value (or (config:network-username net-cfg) "")
                             :placeholder "optional"))
                   (:div :class "form-group"
-                    (:label :class "form-label" "Real Name")
-                    (:input :class "form-input" :type "text" :name "realname"
+                    (:label :class "form-label" :for "field-realname" "Real Name")
+                    (:input :class "form-input" :type "text" :id "field-realname" :name "realname"
                             :value (or (config:network-realname net-cfg) "CLoak User")))
                   (:div :class "form-group"
-                    (:label :class "form-label" "Server Password")
-                    (:input :class "form-input" :type "password" :name "server-pass"
-                            :placeholder "optional"))
+                    (:label :class "form-label" :for "field-server-pass" "Server Password")
+                    (:input :class "form-input" :type "password" :id "field-server-pass" :name "server-pass"
+                            :placeholder "Leave blank to keep existing password"))
                   (:div :class "form-group"
-                    (:label :class "form-label" "SASL")
-                    (:select :class "form-input" :name "sasl"
+                    (:label :class "form-label" :for "field-sasl" "SASL")
+                    (:select :class "form-input" :id "field-sasl" :name "sasl"
                       (:option :value "" :selected (unless (config:network-sasl net-cfg) "selected") "None")
                       (:option :value "plain" :selected (when (string-equal "plain" (config:network-sasl net-cfg)) "selected") "PLAIN")))
                   (:div :class "form-group"
-                    (:label :class "form-label" "SASL Account")
-                    (:input :class "form-input" :type "text" :name "sasl-account"
+                    (:label :class "form-label" :for "field-sasl-account" "SASL Account")
+                    (:input :class "form-input" :type "text" :id "field-sasl-account" :name "sasl-account"
                             :value (or (config:network-sasl-account net-cfg) "")
                             :placeholder "defaults to nick"))
                   (:div :class "form-group"
-                    (:label :class "form-label" "Buffer Size")
-                    (:input :class "form-input" :type "number" :name "buffer-size"
+                    (:label :class "form-label" :for "field-buffer-size" "Buffer Size")
+                    (:input :class "form-input" :type "number" :id "field-buffer-size" :name "buffer-size" :min 1 :max 5000 :required t
                             :value (format nil "~d" (config:network-buffer-size net-cfg))))
                   (:div :class "form-group"
-                    (:label :class "form-label" "Block MOTD")
-                    (:select :class "form-input" :name "block-motd"
+                    (:label :class "form-label" :for "field-block-motd" "Block MOTD")
+                    (:select :class "form-input" :id "field-block-motd" :name "block-motd"
                       (:option :value "no"
                         :selected (unless (config:network-block-motd net-cfg) "selected")
                         "No")
@@ -616,9 +440,7 @@
                         "Yes")))
                 (:div :class "flex gap-1 mt-2"
                   (:button :type "submit" :class "btn btn-primary" "Save Network")
-                  (:button :class "btn"
-                           :data-on-click "/action/app-shell/navigate-user"
-                           :data-param-username username
+                  (:a :class "btn" :href (account-url username)
                            "Cancel"))))
 
             ;; Channels section (ZNC-style, separate from connection settings)
@@ -637,7 +459,7 @@
                           (:td :class "mono" chan)
                           (:td
                             (:button :class "btn btn-sm btn-danger"
-                                     :data-on-click "/action/network-edit/delete-channel"
+                                     :data-confirm "Remove this channel from autojoin?" :data-on-click "/action/network-edit/delete-channel"
                                      :data-param-username username
                                      :data-param-network netname
                                      :data-param-channel chan
@@ -649,13 +471,13 @@
             (:div :class "card mt-2"
               (:div :class "card-header"
                 (:span :class "card-title" "Add Channel"))
-              (:form :class "form-inline" :data-on-submit "/action/network-edit/add-channel"
+              (:form :class "form-inline" :method "post" :data-form-only "true" :data-on-submit "/action/network-edit/add-channel"
                 (:input :type "hidden" :name "username" :value username)
                 (:input :type "hidden" :name "network" :value netname)
                 (:div :class "form-row"
                   (:div :class "form-group"
-                    (:label :class "form-label" "Channel Name")
-                    (:input :class "form-input" :type "text" :name "channel"
+                    (:label :class "form-label" :for "field-channel" "Channel Name")
+                    (:input :class "form-input" :type "text" :id "field-channel" :name "channel"
                             :placeholder "#channel" :required t))
                   (:div :class "form-group" :style "align-self: flex-end;"
                     (:button :type "submit" :class "btn btn-primary" "Add Channel")))))))))))
@@ -673,29 +495,29 @@
     (spinneret:with-html-string
       (:div :id (comp:component-id self)
         (:div :class "page-header"
-          (:h2 "Configuration")
+          (:h2 "Settings")
           (:p :class "subtitle" "View and manage bouncer settings"))
 
         (when (config-message self)
-          (:div :class "alert" (config-message self)))
+          (:div :role "status" :class "alert" (config-message self)))
 
         ;; Listener Settings
         (:div :class "card"
           (:div :class "card-header"
             (:span :class "card-title" "IRC Listener"))
-          (:form :data-on-submit "/action/config-page/save-listener"
+          (:form :method "post" :data-form-only "true" :data-on-submit "/action/config-page/save-listener"
             (:div :class "form-grid"
               (:div :class "form-group"
-                (:label :class "form-label" "Listen Host")
-                (:input :class "form-input" :type "text" :name "listen-host"
+                (:label :class "form-label" :for "field-listen-host" "Listen Host")
+                (:input :class "form-input" :type "text" :id "field-listen-host" :name "listen-host" :data-fluxion-draft "listener-host"
                         :value (if cfg (config:config-listen-host cfg) "0.0.0.0")))
               (:div :class "form-group"
-                (:label :class "form-label" "Listen Port")
-                (:input :class "form-input" :type "number" :name "listen-port"
+                (:label :class "form-label" :for "field-listen-port" "Listen Port")
+                (:input :class "form-input" :type "number" :id "field-listen-port" :name "listen-port" :min 1 :max 65535 :required t
                         :value (format nil "~d" (if cfg (config:config-listen-port cfg) 6697))))
               (:div :class "form-group"
-                (:label :class "form-label" "TLS")
-                (:select :class "form-input" :name "listen-tls"
+                (:label :class "form-label" :for "field-listen-tls" "TLS")
+                (:select :class "form-input" :id "field-listen-tls" :name "listen-tls"
                   (:option :value "yes"
                     :selected (when (and cfg (config:config-listen-tls cfg)) "selected")
                     "Enabled")
@@ -703,13 +525,13 @@
                     :selected (when (or (null cfg) (not (config:config-listen-tls cfg))) "selected")
                     "Disabled")))
               (:div :class "form-group"
-                (:label :class "form-label" "TLS Certificate Path")
-                (:input :class "form-input" :type "text" :name "tls-cert"
+                (:label :class "form-label" :for "field-tls-cert" "TLS Certificate Path")
+                (:input :class "form-input" :type "text" :id "field-tls-cert" :name "tls-cert"
                         :value (or (and cfg (config:config-tls-cert cfg)) "")
                         :placeholder "/etc/letsencrypt/live/example.com/fullchain.pem"))
               (:div :class "form-group"
-                (:label :class "form-label" "TLS Key Path")
-                (:input :class "form-input" :type "text" :name "tls-key"
+                (:label :class "form-label" :for "field-tls-key" "TLS Key Path")
+                (:input :class "form-input" :type "text" :id "field-tls-key" :name "tls-key"
                         :value (or (and cfg (config:config-tls-key cfg)) "")
                         :placeholder "/etc/letsencrypt/live/example.com/privkey.pem")))
             (:div :style "padding: 0 1rem 1rem;"
@@ -724,19 +546,19 @@
         (:div :class "card mt-2"
           (:div :class "card-header"
             (:span :class "card-title" "Web Admin"))
-          (:form :data-on-submit "/action/config-page/save-web"
+          (:form :method "post" :data-form-only "true" :data-on-submit "/action/config-page/save-web"
             (:div :class "form-grid"
               (:div :class "form-group"
-                (:label :class "form-label" "Web Host")
-                (:input :class "form-input" :type "text" :name "web-host"
+                (:label :class "form-label" :for "field-web-host" "Web Host")
+                (:input :class "form-input" :type "text" :id "field-web-host" :name "web-host" :data-fluxion-draft "admin-host"
                         :value (if cfg (config:config-web-host cfg) "127.0.0.1")))
               (:div :class "form-group"
-                (:label :class "form-label" "Web Port")
-                (:input :class "form-input" :type "number" :name "web-port"
+                (:label :class "form-label" :for "field-web-port" "Web Port")
+                (:input :class "form-input" :type "number" :id "field-web-port" :name "web-port" :min 1 :max 65535 :required t
                         :value (format nil "~d" (if cfg (config:config-web-port cfg) 8076))))
               (:div :class "form-group"
-                (:label :class "form-label" "Log Level")
-                (:select :class "form-input" :name "log-level"
+                (:label :class "form-label" :for "field-log-level" "Log Level")
+                (:select :class "form-input" :id "field-log-level" :name "log-level"
                   (:option :value "debug"
                     :selected (when (and cfg (eq (config:config-log-level cfg) :debug)) "selected")
                     "Debug")
@@ -761,11 +583,11 @@
         (:div :class "card mt-2"
           (:div :class "card-header"
             (:span :class "card-title" "Playback"))
-          (:form :data-on-submit "/action/config-page/save-playback"
+          (:form :method "post" :data-form-only "true" :data-on-submit "/action/config-page/save-playback"
             (:div :class "form-grid"
               (:div :class "form-group"
-                (:label :class "form-label" "Backlog Lines (per channel)")
-                (:input :class "form-input" :type "number" :name "playback-lines"
+                (:label :class "form-label" :for "field-playback-lines" "Backlog Lines (per channel)")
+                (:input :class "form-input" :type "number" :id "field-playback-lines" :name "playback-lines"
                         :min "0" :max "5000"
                         :value (format nil "~d" (if cfg (config:config-playback-lines cfg) 100)))))
             (:div :style "padding: 0 1rem 1rem;"
@@ -779,10 +601,10 @@
         ;; Raw Config
         (:div :class "card mt-2"
           (:div :class "card-header"
-            (:span :class "card-title" "Raw Config")
+            (:span :class "card-title" "Configuration preview (credentials omitted)")
             (:div :class "flex gap-1"
               (:button :class "btn btn-sm"
-                       :data-on-click "/action/config-page/reload"
+                       :data-confirm "Reload configuration and discard unsaved changes?" :data-on-click "/action/config-page/reload"
                        :data-disable-during-request t
                        "Reload from Disk")
               (:button :class "btn btn-sm btn-primary"
@@ -794,7 +616,7 @@
                 (with-output-to-string (s)
                   (let ((*print-pretty* t)
                         (*print-case* :downcase))
-                    (write (config:config-to-plist cfg) :stream s)))
+                    (write (public-config cfg) :stream s)))
                 "No configuration loaded."))))))
 )
 
@@ -809,25 +631,26 @@
   :render
   (spinneret:with-html-string
     (:div :id (comp:component-id self) :class "login-page"
+      (:raw (login-intro))
       (:div :class "login-box"
-        (:h1 "CLoak")
-        (:div :class "tagline" "Change your password")
+        (:h2 "Set a new password")
+        (:div :class "tagline" "Choose a password to continue to the console.")
         (when (change-pw-error self)
-          (:div :class "login-error" (change-pw-error self)))
+          (:div :role "alert" :class "login-error" (change-pw-error self)))
         (when (change-pw-success self)
           (:div :class "badge badge-green" :style "display: block; text-align: center; margin-bottom: 1rem; padding: 0.5rem;"
             (change-pw-success self)))
-        (:form :data-on-submit "/action/change-password/change"
+        (:form :method "post" :data-form-only "true" :data-on-submit "/action/change-password/change"
           (:div :class "form-group"
-            (:label :class "form-label" "New Password")
-            (:input :type "password" :name "new-password"
+            (:label :class "form-label" :for "field-new-password" "New Password")
+            (:input :type "password" :id "field-new-password" :name "new-password"
                     :class "form-input"
                     :placeholder "Enter new password"
                     :required t
                     :minlength "6"))
           (:div :class "form-group"
-            (:label :class "form-label" "Confirm Password")
-            (:input :type "password" :name "confirm-password"
+            (:label :class "form-label" :for "field-confirm-password" "Confirm Password")
+            (:input :type "password" :id "field-confirm-password" :name "confirm-password"
                     :class "form-input"
                     :placeholder "Confirm new password"
                     :required t))
@@ -842,7 +665,7 @@
 (defun format-message-time (universal-time)
   "Format a universal time as HH:MM:SS for display."
   (multiple-value-bind (sec min hour)
-      (decode-universal-time universal-time)
+      (decode-universal-time universal-time 0)
     (format nil "~2,'0d:~2,'0d:~2,'0d" hour min sec)))
 
 (comp:defcomponent buffers-page
@@ -863,16 +686,18 @@
     (spinneret:with-html-string
       (:div :id (comp:component-id self)
         (:div :class "page-header"
-          (:h2 "Buffers")
+          (:h2 "Playback")
           (:p :class "subtitle"
             (format nil "~d active buffers" (length buffer-keys))))
+        (:input :class "filter" :type "search" :placeholder "Filter buffers" :aria-label "Filter buffers" :data-filter ".data-table tbody tr")
         (:div :class "card"
           (:table :class "data-table"
             (:thead
               (:tr
                 (:th "Buffer")
                 (:th "Messages")
-                (:th "Latest")
+                (:th "Oldest (UTC)")
+                (:th "Latest (UTC)")
                 (:th "")))
             (:tbody
               (if buffer-keys
@@ -887,9 +712,10 @@
                       (:tr
                         (:td :class "mono" key)
                         (:td (format nil "~d" count))
+                        (:td :class "mono" (if msgs (utc-date (cloak.buffer:stored-message-time (first msgs))) "-"))
                         (:td :class "mono"
                           (if latest
-                              (format-message-time latest)
+                              (utc-date latest)
                               "-"))
                         (:td
                           (if (string= key expanded)
@@ -901,7 +727,7 @@
                                        :data-param-key key
                                        "View"))))))
                   (:tr
-                    (:td :colspan "4"
+                    (:td :colspan "5"
                          :style "text-align: center; color: var(--surface2); padding: 2rem;"
                       "No buffers yet. Connect to a network to start buffering."))))))
 
@@ -913,14 +739,15 @@
                 (:div :class "card-header"
                   (:span :class "card-title" (format nil "Messages: ~a" expanded))
                   (:button :class "btn btn-sm btn-danger"
-                           :data-on-click "/action/buffers-page/clear"
+                           :data-confirm "Permanently clear the messages in this buffer?" :data-on-click "/action/buffers-page/clear"
                            :data-param-key expanded
                            "Clear Buffer"))
+                (:input :class "filter" :type "search" :placeholder "Search messages" :aria-label "Search messages" :data-filter ".message-row")
                 (:div :style "max-height: 400px; overflow-y: auto; padding: 0.5rem 1rem; background: var(--mantle); border-radius: 0 0 var(--radius) var(--radius);"
                   (let ((msgs (cloak.buffer:buffer-messages-all buf)))
                     (if msgs
                         (dolist (msg msgs)
-                          (:div :style "font-family: var(--mono); font-size: 0.75rem; padding: 0.2rem 0; border-bottom: 1px solid var(--surface0);"
+                          (:div :class "message-row" :style "overflow-wrap:anywhere; font-family: var(--mono); font-size: 0.9rem; padding: 0.2rem 0; border-bottom: 1px solid var(--surface0);"
                             (:span :style "color: var(--subtext0); margin-right: 0.5rem;"
                               (format-message-time (cloak.buffer:stored-message-time msg)))
                             (:span :style "color: var(--text);"
@@ -946,13 +773,12 @@
         (:div :class "page-header"
           (:h2 "Modules")
           (:p :class "subtitle"
-            (format nil "~d available, ~d loaded — plugins: ~a"
-                    (length registered)
-                    (hash-table-count modules:*active-modules*)
-                    (namestring (modules:plugin-directory)))))
+            (format nil "~d available, ~d loaded"
+                    (length registered) (hash-table-count modules:*active-modules*))))
         (when (modules-message self)
-          (:div :class "alert" (modules-message self)))
+          (:div :role "status" :class "alert" (modules-message self)))
 
+        (:input :class "filter" :type "search" :placeholder "Find a module" :aria-label "Find a module" :data-filter ".module-card")
         ;; Module list as cards
         (:div :class "module-grid"
           (dolist (entry registered)
@@ -986,7 +812,7 @@
                       (if (eq scope :network) "network" "global"))
                     (if active
                         (:button :class "btn btn-sm btn-danger"
-                                 :data-on-click "/action/modules-page/disable"
+                                 :data-confirm "Disable this module?" :data-on-click "/action/modules-page/disable"
                                  :data-param-name name
                                  "Disable")
                         (:button :class "btn btn-sm btn-primary"
@@ -1007,7 +833,7 @@
                               (:button :class "btn btn-sm"
                                        :data-on-click "/action/modules-page/hide-settings"
                                        "Close"))
-                            (:form :data-on-submit "/action/modules-page/save-settings"
+                            (:form :method "post" :data-form-only "true" :data-on-submit "/action/modules-page/save-settings"
                               (:input :type "hidden" :name "module-name" :value name)
                               (:raw (modules:module-settings-html mod-instance))
                               (:div :style "margin-top: 0.5rem;"
