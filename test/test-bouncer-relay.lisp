@@ -130,14 +130,25 @@
       ;; Not relayed
       (is (string= "" (get-output-stream-string output))))))
 
-(test relay-nickserv-notice-not-buffered
-  "NickServ NOTICE is not buffered."
+(test relay-service-notices-live-only
+  "Service replies reach attached clients on this account and network, not playback."
   (let ((bouncer (make-relay-bouncer)))
-    (let* ((raw ":NickServ!NickServ@services NOTICE botnick :You are identified")
-           (msg (cloak.protocol:parse-message raw)))
-      (cloak.bouncer::bouncer--on-upstream-message
-       bouncer "tester" (get-upstream bouncer) raw msg))
-    (is (zerop (hash-table-count (cloak.bouncer:bouncer-buffers bouncer))))))
+    (flet ((output (&rest options)
+             (nth-value 1 (apply #'make-attached-client bouncer options))))
+      (let ((phone (output)) (desktop (output))
+            (other-user (output :user "someone"))
+            (other-network (output :network "elsewhere")))
+        (dolist (raw '("@time=2026-12-26T10:00:00.001Z :ChanServ!ChanServ@services.libera.chat NOTICE botnick :#example is not registered."
+                       ":NickServ!NickServ@services NOTICE botnick :Information on botnick"
+                       ":cHaNsErV NOTICE botnick :End of Info"))
+          (cloak.bouncer::bouncer--on-upstream-message
+           bouncer "tester" (get-upstream bouncer) raw (parse-message raw))
+          (dolist (out (list phone desktop))
+            (is (equal (format nil "~a~c~c" raw #\Return #\Newline)
+                       (get-output-stream-string out)))))
+        (is (equal "" (get-output-stream-string other-user)))
+        (is (equal "" (get-output-stream-string other-network)))
+        (is (zerop (hash-table-count (cloak.bouncer:bouncer-buffers bouncer))))))))
 
 ;;; --- Echo Dedup ---
 
@@ -545,15 +556,10 @@
   (let ((msg (cloak.protocol:parse-message ":irc.server.com NOTICE * :Looking up your hostname")))
     (is (cloak.bouncer::bouncer--server-noise-p "NOTICE" msg))))
 
-(test server-noise-nickserv
-  "NOTICE from NickServ is server noise."
-  (let ((msg (cloak.protocol:parse-message ":NickServ!services@host NOTICE me :Identified")))
-    (is (cloak.bouncer::bouncer--server-noise-p "NOTICE" msg))))
-
-(test server-noise-chanserv
-  "NOTICE from ChanServ is server noise."
-  (let ((msg (cloak.protocol:parse-message ":ChanServ!services@host NOTICE me :Info")))
-    (is (cloak.bouncer::bouncer--server-noise-p "NOTICE" msg))))
+(test server-noise-keeps-warnings
+  "A hostname check is noise but an important server notice is not."
+  (let ((msg (parse-message ":irc.server.com NOTICE me :Flood warning")))
+    (is (not (cloak.bouncer::bouncer--server-noise-p "NOTICE" msg)))))
 
 (test server-noise-user-notice-not-noise
   "NOTICE from a regular user is not server noise."

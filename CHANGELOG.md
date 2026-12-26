@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1 - Live service replies
+
+- Relay NickServ and ChanServ notices to attached clients on the same
+  account and network without adding the replies to playback. Keep routine
+  hostname and ident checks out of both live chat and playback.
+
 ## 0.7.0 - Kairos snapshots
 
 - Add optional, encrypted Kairos persistence for ordered playback, client

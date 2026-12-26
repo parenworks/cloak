@@ -84,26 +84,16 @@ Connections are made in a background thread so startup isn't blocked."
                                500)))))))
 
 (defun bouncer--server-noise-p (command msg)
-  "Return T if MSG is server connection noise that should not be buffered.
-  Suppresses NickServ/ChanServ notices and harmless server NOTICEs (ident, looking up host).
-  Important server NOTICEs (flood warnings, kill notices) are passed through."
+  "Drop routine server connection notices, but keep warnings and service replies."
   (when (string= command "NOTICE")
     (let ((source (cloak.protocol:irc-message-source msg))
           (text (second (cloak.protocol:irc-message-params msg))))
-      (or
-       ;; NickServ / ChanServ notices (SASL handles auth)
-       (and source
-            (member (cloak.protocol:source-nick source)
-                    '("NickServ" "ChanServ") :test #'string-equal))
-       ;; Server NOTICE (source has no ! = it's a server, not a user)
-       ;; But only suppress routine connection noise, not warnings
-       (and source (not (position #\! source))
-            text
-            (or (search "Looking up your hostname" text)
-                (search "Checking Ident" text)
-                (search "Found your hostname" text)
-                (search "No Ident response" text)
-                (search "*** You are connected" text)))))))
+      (and source (not (position #\! source)) text
+           (or (search "Looking up your hostname" text)
+               (search "Checking Ident" text)
+               (search "Found your hostname" text)
+               (search "No Ident response" text)
+               (search "*** You are connected" text))))))
 
 ;;; --- Message Relay ---
 
@@ -141,38 +131,35 @@ Buffer it and relay to any attached clients."
          (first (cloak.protocol:irc-message-params msg))
          (cloak.protocol:source-nick (cloak.protocol:irc-message-source msg))
          (or (third (cloak.protocol:irc-message-params msg)) ""))))
-    ;; Detect echo-message (server echoing our own PRIVMSG/NOTICE back)
-    (let ((echo-p (and (member command '("PRIVMSG" "NOTICE") :test #'string=)
-                       (string-equal (cloak.protocol:source-nick
-                                      (cloak.protocol:irc-message-source msg))
-                                     (upstream-nick upstream)))))
-      ;; Buffer conversation messages (state events like JOIN/PART are
-      ;; replayed via attach-client's channel state replay instead)
-      ;; Skip: server noise, and echo-messages (already buffered locally by catch-all)
+    (let* ((sender (and (member command '("PRIVMSG" "NOTICE") :test #'string=)
+                        (cloak.protocol:source-nick (cloak.protocol:irc-message-source msg))))
+           (service-notice-p (and (string= command "NOTICE")
+                                  (member sender '("NickServ" "ChanServ") :test #'string-equal))))
+      ;; Our own messages have already been mirrored and buffered downstream.
+      (when (or (and sender (string-equal sender (upstream-nick upstream)))
+                (and (not service-notice-p) (bouncer--server-noise-p command msg)))
+        (return-from bouncer--on-upstream-message))
+      ;; Service notices answer live commands and may contain private account
+      ;; details. Relay them normally, but never add them to playback.
       (when (and (member command '("PRIVMSG" "NOTICE" "TOPIC") :test #'string=)
-                (not echo-p)
-                (not (bouncer--server-noise-p command msg)))
+                 (not service-notice-p))
         (let ((buffer (bouncer--get-buffer bouncer user-name network-name
                                             (or target network-name)))
               (msgid (cdr (assoc "msgid"
                                  (cloak.protocol:irc-message-tags msg)
                                  :test #'string=))))
           (buffer-push buffer raw-line msgid)))
-      ;; Relay to attached clients
-      ;; Suppress: echo-messages (client displays locally) and server noise
-      ;; (Ident checks, NickServ/ChanServ notices - no value to clients)
-      (unless (or echo-p (bouncer--server-noise-p command msg))
-        (bt:with-lock-held ((bouncer-lock bouncer))
-          (dolist (client (bouncer-clients bouncer))
-            (when (and (client-authenticated-p client)
-                       (string-equal (client-user client) user-name)
-                       (string-equal (client-network client) network-name))
-              (when (or (string= command "001")
-                        (and (string= command "NICK")
-                             (string-equal (or (first (cloak.protocol:irc-message-params msg)) "")
-                                           (upstream-nick upstream))))
-                (setf (client-nick client) (upstream-nick upstream)))
-              (client-send client raw-line))))))))
+      (bt:with-lock-held ((bouncer-lock bouncer))
+        (dolist (client (bouncer-clients bouncer))
+          (when (and (client-authenticated-p client)
+                     (string-equal (client-user client) user-name)
+                     (string-equal (client-network client) network-name))
+            (when (or (string= command "001")
+                      (and (string= command "NICK")
+                           (string-equal (or (first (cloak.protocol:irc-message-params msg)) "")
+                                         (upstream-nick upstream))))
+              (setf (client-nick client) (upstream-nick upstream)))
+            (client-send client raw-line)))))))
 
 (defun bouncer--message-target (msg our-nick)
   "Determine the buffer target for MSG. DMs use the other party's nick."
