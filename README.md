@@ -10,6 +10,13 @@ CLoak sits between your IRC clients and the IRC server, maintaining a persistent
 connection so you stay online 24/7. When your client reconnects, CLoak replays
 any messages you missed.
 
+## Community and support
+
+[Join the conversation](https://web.libera.chat/#paren.works) in `#paren.works`
+on Libera.Chat. Ask about IRC, running your bouncer or a project of your own.
+No installation required. For reproducible bugs, use [GitHub Issues](https://github.com/parenworks/cloak/issues).
+Please keep account details, passwords and private messages out of public reports.
+
 ## Features
 
 ### Core
@@ -174,6 +181,10 @@ Configure your IRC client to connect to CLoak:
 - **Server**: localhost (or your server IP)
 - **Port**: 6697 (TLS)
 - **Password**: `username/network:password`
+
+In Clatter, set `:bouncer t` and use your upstream nickname as `:nick`.
+Set `:username` to a stable device identifier to keep your playback position.
+NickServ and ChanServ notices arrive live and are not replayed.
 
 ## Configuration
 

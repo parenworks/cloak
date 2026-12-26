@@ -5,6 +5,8 @@
 - Relay NickServ and ChanServ notices to attached clients on the same
   account and network without adding the replies to playback. Keep routine
   hostname and ident checks out of both live chat and playback.
+- Bound the standalone bouncer's final Kairos drain to 75 seconds after
+  module files have been flushed. Report an incomplete drain on shutdown.
 
 ## 0.7.0 - Kairos snapshots
 

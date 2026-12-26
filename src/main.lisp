@@ -65,7 +65,9 @@ Starts the bouncer and blocks until interrupted."
       (setf *shutdown-requested* t)))
   ;; Woo's libev watchers take over SIGTERM and SIGINT. The standalone
   ;; process must retain both so the bouncer, not just HTTP, shuts down.
-  (let ((bouncer (start :web-server :hunchentoot)))
+  ;; Leave room in the 120s service stop window for listeners and file saves.
+  (let ((bouncer (start :web-server :hunchentoot))
+        (cloak.operations:*shutdown-budget* 75))
     (when bouncer
       (cloak-log "[CLoak] Press Ctrl+C to stop~%")
       (handler-case

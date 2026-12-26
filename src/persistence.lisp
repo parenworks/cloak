@@ -8,6 +8,8 @@
 (defvar *blocked* nil)
 (defvar *writing* nil)
 (defvar *last-event* 0)
+(defvar *shutdown-budget* nil
+  "Total seconds to drain snapshots when exiting, or NIL for an in-process stop.")
 
 (defun enabled-p () (uiop:getenvp "CLOAK_KAIROS_WORKER"))
 
@@ -111,5 +113,15 @@
   (when *worker*
     (record-event :listener "Bouncer stopped")
     (bt:with-lock-held (*lock*) (setf *stopping* t))
-    (bt:join-thread *worker*)
+    ;; One in-flight batch plus the final batch can outlast systemd even
+    ;; though each worker subprocess has its own timeout.
+    (if *shutdown-budget*
+        (multiple-value-bind (result problem)
+            (sb-thread:join-thread *worker* :timeout *shutdown-budget* :default nil)
+          (declare (ignore result))
+          (when problem
+            (cloak.protocol:cloak-log
+             "[CLoak] Kairos shutdown ~a; check recovery files on restart~%" problem)
+            (return-from stop-storage problem)))
+        (bt:join-thread *worker*))
     (setf *worker* nil)))

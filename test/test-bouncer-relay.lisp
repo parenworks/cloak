@@ -303,6 +303,23 @@
     (mapc #'cloak.downstream:client-disconnect clients)
     (is (= 3 (length detached)))))
 
+(test shutdown-with-stalled-snapshot-writer
+  "A stalled writer cannot hold the standalone bouncer past its drain budget."
+  (let* ((gate (sb-thread:make-semaphore))
+         (cloak.operations::*stopping* nil)
+         (cloak.operations::*events* nil)
+         (cloak.operations::*serial* 0)
+         (cloak.operations:*shutdown-budget* 0.05)
+         (cloak.operations::*worker*
+           (bt:make-thread (lambda () (sb-thread:wait-on-semaphore gate :timeout 3)))))
+    (unwind-protect
+         (progn
+           (is (eq :timeout (cloak.operations:stop-storage)))
+           (is (eq t cloak.operations::*stopping*)))
+      (sb-thread:signal-semaphore gate)
+      (when cloak.operations::*worker*
+        (bt:join-thread cloak.operations::*worker*)))))
+
 (test relay-client-ping-answered-locally
   "PING from client is answered locally, not forwarded."
   (let ((bouncer (make-relay-bouncer)))

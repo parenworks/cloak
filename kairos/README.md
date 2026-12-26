@@ -25,6 +25,11 @@ writer thread invokes the worker over pipes. A slow worker can delay a
 snapshot, not the listener. A hard crash can still lose unsaved messages.
 The three domains are not one atomic transaction.
 
+On shutdown the standalone bouncer waits up to 75 seconds in total for
+the snapshot writer after flushing the module files. If the journal reports
+`Kairos shutdown TIMEOUT`, retain those files for reconciliation on startup.
+Recent events may be missing because they have no file fallback.
+
 At startup the bouncer loads verified Kairos data. If an existing, readable
 module file differs, the file wins and is reimported: it may contain a newer
 flush after a crash or rollback. A missing file can be recovered from Kairos.
