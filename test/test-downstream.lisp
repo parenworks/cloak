@@ -129,6 +129,32 @@
 
 ;;; --- Disconnect ---
 
+(test downstream-pending-ownership
+  "A timed out connection cannot attach late. A registered one is no longer pending."
+  (let* ((late (make-mock-client))
+         (ready (make-mock-client))
+         (cloak.downstream::*pending-clients* (list late ready)))
+    (setf (cloak.downstream::client-setup-deadline late) 0
+          (cloak.downstream::client-setup-deadline ready)
+          (cloak.downstream::setup-deadline 30))
+    (cloak.downstream::expire-pending-clients)
+    (is (not (cloak.downstream:client-complete-registration late)))
+    (is (not (cloak.downstream:client-authenticated-p late)))
+    (is (cloak.downstream:client-complete-registration ready))
+    (is (equal (list late) cloak.downstream::*pending-clients*))
+    (cloak.downstream:client-disconnect late)
+    (is (null cloak.downstream::*pending-clients*))))
+
+(test downstream-capacity
+  "A full setup queue closes the new stream without dispatching a worker."
+  (let* ((client (make-mock-client))
+         (cloak.downstream::*max-pending-clients* 1)
+         (cloak.downstream::*pending-clients* (list client))
+         (extra (make-string-input-stream "")))
+    (cloak.downstream::start-client-worker extra nil nil)
+    (is (not (open-stream-p extra)))
+    (is (equal (list client) cloak.downstream::*pending-clients*))))
+
 (test downstream-disconnect-fires-handler
   "client-disconnect calls the disconnect handler."
   (let ((handler-called nil))

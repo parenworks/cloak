@@ -24,6 +24,7 @@
    (user-received-p :initform nil :accessor client-user-received-p
                     :documentation "T once the USER command has been received; auth completes once CAP negotiation also ends.")
    (read-thread :initform nil :accessor client-read-thread)
+   (setup-deadline :initform nil :accessor client-setup-deadline)
    (lock :initform (bt:make-lock "client-lock") :accessor client-lock)
    ;; Callbacks
    (message-handler :initarg :message-handler :accessor client-message-handler
@@ -31,6 +32,38 @@
    (disconnect-handler :initarg :disconnect-handler :accessor client-disconnect-handler
                        :initform nil))
   (:documentation "An IRC client connected to the bouncer."))
+
+;;; --- Pending client setup ---
+
+(defparameter *max-pending-clients* 32)
+(defparameter *handshake-seconds* 10)
+(defparameter *registration-seconds* 30)
+(defvar *pending-clients* nil)
+(defvar *pending-lock* (bt:make-lock "pending downstream clients"))
+
+(defun setup-deadline (seconds)
+  (+ (get-internal-real-time) (* seconds internal-time-units-per-second)))
+
+(defun client-complete-registration (client)
+  "Claim CLIENT for the bouncer unless shutdown or expiry won the race."
+  (bt:with-lock-held (*pending-lock*)
+    (unless (eq :expired (client-setup-deadline client))
+      (setf *pending-clients* (delete client *pending-clients*)
+            (client-setup-deadline client) nil
+            (client-authenticated-p client) t))))
+
+(defun expire-pending-clients (&key all)
+  ;; Interrupt I/O, not Lisp threads. Only the owner closes the SSL stream
+  ;; and descriptor. The lock prevents shutdown racing a recycled fd.
+  (bt:with-lock-held (*pending-lock*)
+    (let ((now (get-internal-real-time)))
+      (dolist (client *pending-clients*)
+        (let ((deadline (client-setup-deadline client)))
+          (when (and (numberp deadline) (or all (<= deadline now)))
+            (setf (client-setup-deadline client) :expired)
+            (ignore-errors
+              (iolib:shutdown (client-socket client) :read t :write t)))))
+      (when all (mapcar #'client-read-thread *pending-clients*)))))
 
 ;;; --- Client Send ---
 
@@ -47,13 +80,15 @@
 
 (defun client-disconnect (client)
   "Disconnect CLIENT cleanly."
+  (bt:with-lock-held (*pending-lock*)
+    (setf *pending-clients* (delete client *pending-clients*)))
   ;; EOF and service shutdown may race. Only one caller owns the detach.
   (multiple-value-bind (stream socket handler)
       (bt:with-lock-held ((client-lock client))
         (values (shiftf (client-stream client) nil)
                 (shiftf (client-socket client) nil)
                 (shiftf (client-disconnect-handler client) nil)))
-    (when stream (ignore-errors (close stream)))
+    (when stream (ignore-errors (close stream :abort (not (client-authenticated-p client)))))
     (when (and socket (not (eq stream socket))) (ignore-errors (close socket)))
     (when handler (funcall handler client))))
 
@@ -71,8 +106,7 @@
                  (when (plusp (length trimmed))
                    (client--handle-line client trimmed))))
     (error (e)
-      (cloak-log "[CLoak] Client read error: ~a~%" e)))
-  (client-disconnect client))
+      (cloak-log "[CLoak] Client read error: ~a~%" e))))
 
 (defun client--handle-line (client line)
   "Parse and handle a raw IRC LINE from a client."
@@ -115,6 +149,55 @@
 
 (defvar *listener-socket* nil)
 (defvar *listener-thread* nil)
+(defvar *listener-context* nil)
+
+(defun serve-client (client context on-connect)
+  "Run setup and subsequent reads on the same client thread."
+  (unwind-protect
+       (handler-case
+           (let ((socket (client-socket client)))
+             (setf (client-stream client)
+                   (if context
+                       (cl+ssl:with-global-context (context)
+                         (cl+ssl:make-ssl-server-stream
+                          (iolib:socket-os-fd socket)
+                          :external-format '(:utf-8 :eol-style :crlf)))
+                       socket))
+             (bt:with-lock-held (*pending-lock*)
+               (when (eq :expired (client-setup-deadline client))
+                 (return-from serve-client))
+               (setf (client-setup-deadline client) (setup-deadline *registration-seconds*)))
+             (cloak-log "[CLoak] Client connected from ~a~%" (iolib:remote-host socket))
+             ;; Install the registration handler before reading pipelined input.
+             (when on-connect (funcall on-connect client))
+             (when (client-stream client) (client--read-loop client)))
+         (error (e)
+           (cloak-log "[CLoak] Client setup failed: ~a~%" (type-of e))))
+    (client-disconnect client)))
+
+(defun start-client-worker (socket context on-connect)
+  (let ((client (make-instance 'downstream-client :socket socket :stream nil)))
+    (unwind-protect
+         (progn
+           (bt:with-lock-held (*pending-lock*)
+             (when (>= (length *pending-clients*) *max-pending-clients*)
+               (return-from start-client-worker))
+             (setf (client-setup-deadline client) (setup-deadline *handshake-seconds*))
+             (push client *pending-clients*))
+           (setf (client-read-thread client)
+                 (bt:make-thread (lambda () (serve-client client context on-connect))
+                                 :name "cloak-client")))
+      (unless (client-read-thread client) (client-disconnect client)))))
+
+(defun listener--accept-loop (socket context on-connect)
+  (loop while (eq socket *listener-socket*)
+        do (expire-pending-clients)
+           (handler-case
+               (let ((peer (iolib:accept-connection socket :wait 1)))
+                 (when peer (start-client-worker peer context on-connect)))
+             (error (e)
+               (cloak-log "[CLoak] Accept error: ~a~%" e)
+               (sleep 0.1)))))
 
 (defun start-listener (host port &key tls-cert tls-key
                                       on-connect)
@@ -122,76 +205,45 @@
 ON-CONNECT is called with each new downstream-client."
   (cloak-log "[CLoak] Starting listener on ~a:~d~a~%"
           host port (if tls-cert " (TLS)" ""))
+  (when *listener-socket* (error "CLoak listener already running"))
   (let ((sock (iolib:make-socket :connect :passive
                                  :address-family :internet
                                  :type :stream
                                  :external-format '(:utf-8 :eol-style :crlf)
                                  :ipv6 nil)))
-    (setf (iolib:socket-option sock :reuse-address) t)
-    (iolib:bind-address sock
-                        (if (string= host "0.0.0.0")
-                            iolib:+ipv4-unspecified+
-                            (iolib:lookup-hostname host))
-                        :port port)
-    (iolib:listen-on sock :backlog 5)
-    (setf *listener-socket* sock)
-    (setf *listener-thread*
-          (bt:make-thread
-           (lambda ()
-             (listener--accept-loop *listener-socket*
-                                    :tls-cert tls-cert
-                                    :tls-key tls-key
-                                    :on-connect on-connect))
-           :name "cloak-listener"))))
+    (unwind-protect
+         (progn
+           ;; Load the full certificate chain before advertising readiness.
+           (when tls-cert
+             (setf *listener-context*
+                   (cl+ssl:make-context :certificate-chain-file tls-cert
+                                        :private-key-file tls-key
+                                        :verify-mode cl+ssl:+ssl-verify-none+)))
+           (setf (iolib:socket-option sock :reuse-address) t)
+           (iolib:bind-address sock
+                               (if (string= host "0.0.0.0")
+                                   iolib:+ipv4-unspecified+
+                                   (iolib:lookup-hostname host))
+                               :port port)
+           (iolib:listen-on sock :backlog 128)
+           (setf *listener-socket* sock
+                 *listener-thread*
+                 (bt:make-thread
+                  (lambda () (listener--accept-loop sock *listener-context* on-connect))
+                  :name "cloak-listener")))
+      (unless *listener-thread*
+        (setf *listener-socket* nil)
+        (ignore-errors (close sock))
+        (when *listener-context* (cl+ssl:ssl-ctx-free (shiftf *listener-context* nil)))))))
 
 (defun stop-listener ()
   "Stop the client listener."
-  (when *listener-socket*
-    (ignore-errors (close *listener-socket*))
-    (setf *listener-socket* nil))
+  (let ((socket (shiftf *listener-socket* nil)))
+    (when socket
+      (bt:join-thread (shiftf *listener-thread* nil))
+      (close socket)
+      (dolist (worker (expire-pending-clients :all t))
+        (bt:join-thread worker))
+      (when *listener-context*
+        (cl+ssl:ssl-ctx-free (shiftf *listener-context* nil)))))
   (cloak-log "[CLoak] Listener stopped~%"))
-
-(defun listener--accept-loop (server-socket &key tls-cert tls-key on-connect)
-  "Accept loop for incoming IRC client connections."
-  (let ((ssl-ctx (when tls-cert
-                   ;; Build a context with the FULL chain so clients receive the
-                   ;; intermediate cert(s). :certificate (SSL_use_certificate_file)
-                   ;; sends only the leaf, which breaks verification for clients
-                   ;; that don't already have the intermediate cached.
-                   (cl+ssl:make-context
-                    :certificate-chain-file tls-cert
-                    :private-key-file tls-key
-                    :verify-mode cl+ssl:+ssl-verify-none+))))
-   (handler-case
-      (loop while server-socket
-            for client-sock = (handler-case
-                                  (iolib:accept-connection server-socket :wait t)
-                                (error (e)
-                                  (cloak-log "[CLoak] Accept wait error: ~a~%" e)
-                                  nil))
-            when client-sock
-              do (handler-case
-                     (let* ((stream (if ssl-ctx
-                                       (cl+ssl:with-global-context (ssl-ctx)
-                                         (cl+ssl:make-ssl-server-stream
-                                          (iolib:socket-os-fd client-sock)
-                                          :external-format '(:utf-8 :eol-style :crlf)))
-                                       client-sock))
-                            (client (make-instance 'downstream-client
-                                      :socket client-sock
-                                      :stream stream)))
-                       (cloak-log "[CLoak] Client connected from ~a~%"
-                               (iolib:remote-host client-sock))
-                       ;; Start client read thread
-                       (setf (client-read-thread client)
-                             (bt:make-thread
-                              (lambda () (client--read-loop client))
-                              :name "cloak-client"))
-                       ;; Notify bouncer
-                       (when on-connect
-                         (funcall on-connect client)))
-                   (error (e)
-                     (cloak-log "[CLoak] Accept error: ~a~%" e)
-                     (ignore-errors (close client-sock)))))
-    (error (e)
-      (cloak-log "[CLoak] Listener error: ~a~%" e)))))

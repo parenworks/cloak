@@ -188,7 +188,8 @@ Buffer it and relay to any attached clients."
 (defun attach-client (bouncer client user-name network-name)
   "Attach CLIENT to BOUNCER for USER-NAME's NETWORK-NAME."
   (bt:with-lock-held ((bouncer-lock bouncer))
-    (setf (client-authenticated-p client) t)
+    (unless (client-complete-registration client)
+      (return-from attach-client nil))
     (setf (client-network client) network-name)
     (setf (client-user client) user-name)
     (push client (bouncer-clients bouncer)))

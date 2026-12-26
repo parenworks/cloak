@@ -121,6 +121,15 @@ After a web build with the default config location, run
 Bubblewrap, curl and GNU coreutils. It tests the executable with temporary
 home directories and private networking, without connecting to IRC servers.
 
+The downstream listener accepts independently of TLS and IRC registration.
+It allows 32 pending setups, with 10 seconds for TLS and 30 seconds for
+registration, checked once per second. Registered sessions are not counted.
+`bash test/test-listener.sh` exercises concurrent TLS connections, expiry
+and shutdown using Python 3, OpenSSL and Bubblewrap. For a live TLS endpoint,
+`timeout 15 python3 test/check-listener.py HOST [PORT]` verifies the server
+certificate and an IRC capability response without logging in. The web
+admin health endpoint alone does not check the IRC listener.
+
 Configure your IRC client to connect to CLoak:
 - **Server**: localhost (or your server IP)
 - **Port**: 6697 (TLS)

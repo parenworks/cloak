@@ -157,6 +157,7 @@
    #:client-user
    #:client-ident
    #:client-authenticated-p
+   #:client-complete-registration
    #:client-network
    #:client-last-playback
    #:client-caps
