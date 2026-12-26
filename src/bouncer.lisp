@@ -11,7 +11,7 @@
               :documentation "Hash: \"user/network\" -> upstream-connection")
    (clients :initform nil :accessor bouncer-clients
             :documentation "List of connected downstream-client instances")
-   (buffers :initform (make-hash-table :test 'equal) :accessor bouncer-buffers
+   (buffers :initform (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t) :accessor bouncer-buffers
             :documentation "Hash: \"user/network/target\" -> message-buffer")
    (lock :initform (bt:make-lock "bouncer-lock") :accessor bouncer-lock)
    (running-p :initform nil :accessor bouncer-running-p)
@@ -165,9 +165,10 @@ Buffer it and relay to any attached clients."
             (when (and (client-authenticated-p client)
                        (string-equal (client-user client) user-name)
                        (string-equal (client-network client) network-name))
-              (when (and (string= command "NICK")
-                         (string-equal (or (first (cloak.protocol:irc-message-params msg)) "")
-                                       (upstream-nick upstream)))
+              (when (or (string= command "001")
+                        (and (string= command "NICK")
+                             (string-equal (or (first (cloak.protocol:irc-message-params msg)) "")
+                                           (upstream-nick upstream))))
                 (setf (client-nick client) (upstream-nick upstream)))
               (client-send client raw-line))))))))
 

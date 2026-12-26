@@ -179,6 +179,37 @@
         (is (search ":clientnick!clientident@CLoak NICK :botnick" written))
         (is (search ":botnick!botident@CLoak JOIN #test" written))))))
 
+(test relay-assigned-nick-survives-rejected-reclaim
+  "An assigned nick owns later JOINs, status replies and replay for new clients."
+  (let* ((bouncer (make-relay-bouncer))
+         (net (make-instance 'cloak.config:network-config
+                :name "testnet" :server "irc.test" :nick "primary"))
+         (up (cloak.upstream:make-upstream
+              net :message-handler
+              (lambda (upstream line msg)
+                (cloak.bouncer::bouncer--on-upstream-message
+                 bouncer "tester" upstream line msg)))))
+    (setf (gethash "tester/testnet" (cloak.bouncer:bouncer-upstreams bouncer)) up
+          (cloak.upstream:upstream-state up) :registering)
+    (multiple-value-bind (client output) (make-attached-client bouncer)
+      (cloak.upstream::upstream--handle-line up ":server 001 assigned :Welcome")
+      (is (string= "assigned" (cloak.downstream:client-nick client)))
+      (cloak.upstream::upstream--handle-line up ":server 433 assigned primary :In use")
+      (is (string= "assigned" (cloak.upstream:upstream-nick up)))
+      (cloak.upstream::upstream--handle-line up ":assigned!u@h JOIN #room")
+      (cloak.upstream::upstream--handle-line up ":other!u@h JOIN #other")
+      (let ((line "PRIVMSG *status :listchans"))
+        (funcall (cloak.downstream:client-message-handler client)
+                 client line (cloak.protocol:parse-message line)))
+      (let ((result (get-output-stream-string output)))
+        (is (search "NOTICE assigned :  #room" result))
+        (is (not (search "NOTICE assigned :  #other" result)))))
+    (multiple-value-bind (client output) (make-attached-client bouncer)
+      (cloak.bouncer::bouncer--send-attach-burst bouncer client "tester" "testnet")
+      (let ((result (get-output-stream-string output)))
+        (is (search ":assigned!primary@CLoak JOIN #room" result))
+        (is (search "353 assigned = #room :assigned" result))))))
+
 (test relay-upstream-nick-change-synchronizes-client
   "An accepted upstream NICK change updates downstream client state."
   (let ((bouncer (make-relay-bouncer)))

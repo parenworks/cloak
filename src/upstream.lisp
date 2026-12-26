@@ -381,6 +381,10 @@ If JITTER is T, adds random jitter between base and 1.5x base."
     (cond
       ;; Registration complete
       ((string= command "001")
+       ;; The server can assign a different nick from the one we requested.
+       (let ((accepted (first (irc-message-params msg))))
+         (when (and (plusp (length accepted)) (not (string= accepted "*")))
+           (setf (upstream-nick upstream) accepted)))
        (setf (upstream-state upstream) :connected)
        ;; Notify state change
        (when (upstream-on-state-change upstream)
@@ -414,8 +418,8 @@ If JITTER is T, adds random jitter between base and 1.5x base."
       ;; 375 (RPL_MOTDSTART) - reset MOTD buffer
       ((string= command "375")
        (setf (upstream-motd upstream) nil))
-      ;; Nick in use
-      ((string= command "433")
+      ;; After registration a rejected nick reclaim leaves our current nick intact.
+      ((and (string= command "433") (eq (upstream-state upstream) :registering))
        (let* ((config (upstream-config upstream))
               (desired (cloak.config:network-nick config))
               (alt (cloak.config:network-alt-nick config))
@@ -543,4 +547,3 @@ If JITTER is T, adds random jitter between base and 1.5x base."
                     (nick (string-left-trim prefix-chars entry)))
                (when (plusp (length nick))
                  (setf (gethash nick nicks) prefix))))))))))
-
