@@ -1,0 +1,47 @@
+<header>
+  <nav class="wrap" aria-label="Main">
+    <a href="/" aria-label="CLoak home"><img src="/cloak.svg" width="130" height="43" alt="CLoak"></a>
+    <div class="links"><a href="#demo">Live demo</a><a href="#console">Console</a><a href="#start">Get started</a></div>
+    <a class="source" href="https://github.com/parenworks/cloak">GitHub <span aria-hidden="true">&#8599;</span></a>
+  </nav>
+</header>
+<main>
+  <section class="hero wrap">
+    <div class="intro">
+      <div class="label"><i></i> IRC bouncer &nbsp; / &nbsp; Common Lisp</div>
+      <h1>Stay connected.<br><em>Even when<br>you're not.</em></h1>
+      <p>Close your laptop. Switch networks. CLoak keeps your nick and channels online and plays back the conversation when you return.</p>
+      <div class="actions"><a class="primary" href="#demo">Try the demo <span aria-hidden="true">&#8595;</span></a><a href="#start">Run CLoak <span aria-hidden="true">&#8594;</span></a></div>
+    </div>
+    <img class="signal" src="/signal.svg" alt="Two client paths converge at CLoak, which maintains one continuous connection to IRC." width="680" height="540">
+  </section>
+  <section class="wrap section" id="demo">
+    <div class="label">01 &nbsp; / &nbsp; Live demo</div>
+    <h2>Take your client offline.</h2>
+    <p>Disconnect, queue a few messages, then reconnect. Watch the IRC connection stay up while your client is away.</p>
+    <demo/>
+    <p class="caption">Simulated conversation &middot; Private to your browser session &middot; Powered by <a href="https://fluxion.paren.works/">Fluxion</a></p>
+  </section>
+  <section class="wrap section product" id="console">
+    <div>
+      <div class="label">02 &nbsp; / &nbsp; Operations console</div>
+      <h2>See both sides of the connection.</h2>
+      <p>Check which devices are attached and which IRC networks are registered. Inspect pending handshakes, registration timeouts and playback in a private, live console.</p>
+      <a class="text" href="https://github.com/parenworks/cloak#screenshots">Explore the console &#8599;</a>
+    </div>
+    <a href="/dashboard.png"><img src="/dashboard.png" width="1440" height="950" loading="lazy" alt="Open a full-size preview of the CLoak dashboard with simulated networks and clients"></a>
+  </section>
+  <section class="wrap section start" id="start">
+    <div>
+      <div class="label">03 &nbsp; / &nbsp; Self-hosted</div>
+      <h2>Run your own bouncer.</h2>
+      <p>Build the headless executable with SBCL, Quicklisp and Make. Follow the guide to set up your account, TLS and upstream networks before connecting a client.</p>
+      <a class="text" href="https://github.com/parenworks/cloak#quick-start">Installation and web console guide &#8599;</a>
+    </div>
+    <pre><code><span># Headless build</span>
+git clone https://github.com/parenworks/cloak.git
+cd cloak
+make build WEB=0</code></pre>
+  </section>
+</main>
+<footer class="wrap"><a href="https://paren.works/"><strong>Paren.Works</strong></a><div><a href="https://kairos.paren.works/">Kairos</a><a href="https://fluxion.paren.works/">Fluxion</a><a href="https://github.com/parenworks/cloak/blob/main/LICENSE">MIT licence</a></div></footer>

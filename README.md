@@ -1,5 +1,7 @@
 # ![CLoak](brand/github.png)
 
+[Website and interactive demo](https://bouncer.paren.works/) | [Run the public site](site/README.md)
+
 An IRC bouncer written in Common Lisp with a [Fluxion](https://github.com/parenworks/Fluxion) web admin interface.
 
 ## What is CLoak?

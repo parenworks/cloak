@@ -1,0 +1,30 @@
+[Unit]
+Description=CLoak public product site
+After=network.target
+
+[Service]
+Type=exec
+User=bouncer-site
+Group=bouncer-site
+WorkingDirectory=/opt/bouncer-site/current/site
+ExecStart=/opt/bouncer-site/current/site/server
+Environment=PORT=5313
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+InaccessiblePaths=-/var/lib/cloak
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
